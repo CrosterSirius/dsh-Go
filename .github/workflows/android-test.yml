@@ -2,6 +2,8 @@ name: Android test APK (side)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ci-test]
 
 permissions:
   contents: read
@@ -63,7 +65,10 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
-          test -n "${KEYSTORE_BASE64:-}" || { echo "Missing KEYSTORE_BASE64 secret"; exit 1; }
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "No KEYSTORE_BASE64 secret; building debug-signed side APK"
+            exit 0
+          fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > app/android/app/release.jks
           cat > app/android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
