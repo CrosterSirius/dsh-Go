@@ -1,10 +1,16 @@
 name: Android test APK (side)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/lib/**'
+      - 'app/android/**'
+      - '.github/workflows/android-test.yml'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   TZ: Asia/Shanghai
@@ -106,3 +112,13 @@ jobs:
             app/build/app/outputs/flutter-apk/app-arm64-release.apk.sha256
           retention-days: 14
           if-no-files-found: error
+
+      - name: Publish APK to a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: side-${{ github.run_number }}
+          name: side build ${{ github.run_number }}
+          body: Side APK from ${{ github.sha }}
+          files: |
+            app/build/app/outputs/flutter-apk/app-arm64-release.apk
+            app/build/app/outputs/flutter-apk/app-arm64-release.apk.sha256
