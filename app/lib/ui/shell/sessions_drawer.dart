@@ -56,6 +56,7 @@ import 'drawer/drawer_destination.dart';
 import 'drawer/archive_notice.dart';
 import 'drawer/drawer_filter_bar.dart';
 import 'drawer/drawer_list.dart';
+import 'drawer/private_assistant_row.dart';
 import 'drawer/selection_bars.dart';
 import 'drawer/session_deletion.dart';
 import 'session_search_page.dart';
@@ -203,6 +204,16 @@ class SessionsDrawer extends ConsumerWidget {
           Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true)));
           // Close once the page covers us, so "back" lands on the chat.
           Future<void>.delayed(AppMotion.slow, onClose);
+        },
+      ),
+      // 私人助理: the fixed conversation the desktop entry opens, one tap away.
+      PrivateAssistantRow(
+        onTap: () {
+          const fixed = 'session-b5f823b5-e8c3-4815-990b-e3cc9f316837';
+          final sessions = ref.read(drawerScopeProvider)?.sessions ?? const [];
+          final known = sessions.any((s) => s.sessionId == fixed);
+          ref.read(currentSessionProvider.notifier).select(known ? fixed : null);
+          onClose();
         },
       ),
       // The workspace switcher (once the host's workspace list has
