@@ -49,7 +49,7 @@ jobs:
           echo "NDK=$NDK_VERSION COMPILE_SDK=$COMPILE_SDK"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           for attempt in 1 2 3; do
-            if "$SDKMANAGER" --install "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;${COMPILE_SDK}.0.0" "ndk;${NDK_VERSION}" "cmake;3.22.1"; then
+            if "$SDKMANAGER" --install "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;${COMPILE_SDK}.0.0" "ndk;${NDK_VERSION}" "ndk;28.2.13676358" "cmake;3.22.1"; then
               exit 0
             fi
             echo "sdkmanager attempt $attempt failed; retrying"
