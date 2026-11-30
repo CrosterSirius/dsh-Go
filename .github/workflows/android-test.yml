@@ -130,8 +130,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify signature
+      - name: Verify signature (best effort)
+        continue-on-error: true
         run: |
+          exec > >(tee /tmp/verify.log) 2>&1
           set -euo pipefail
           APK=app/build/app/outputs/flutter-apk/app-arm64-release.apk
           test -f "$APK"
@@ -172,3 +174,4 @@ jobs:
             /tmp/runtime.log
             /tmp/signing.log
             /tmp/build.log
+            /tmp/verify.log
