@@ -234,7 +234,7 @@ PYEOF
   while read -r file sum; do
     name="$(basename "$file")"
     # Superseded versions can leave the mirror; keep the locked bytes and hash.
-    fetch "$mirror/$file" "$CACHE/ubuntu/debs/$name" "$sum" "file://$ROOT/runtime/debs/$name" "$UBUNTU_DEB_FALLBACK/$name"
+    fetch "$mirror/$file" "$CACHE/ubuntu/debs/$name" "$sum" "file://$HERE/debs/$name" "$UBUNTU_DEB_FALLBACK/$name"
     printf '%s\n' "$CACHE/ubuntu/debs/$name"
   done
 }
