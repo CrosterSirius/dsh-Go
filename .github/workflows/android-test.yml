@@ -103,6 +103,9 @@ jobs:
       - name: Build side APK
         run: |
           set -euo pipefail
+          export ANDROID_NDK_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          test -f "$ANDROID_NDK_HOME/source.properties" || { echo "pinned NDK missing at $ANDROID_NDK_HOME"; exit 1; }
           tooling/build-apk.sh --side --no-companion --no-star -- \
             --dart-define=DSH_UPDATE_REPO=${{ github.repository }} \
             --dart-define=DSH_UPDATE_MIRROR= \
