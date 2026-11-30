@@ -66,7 +66,8 @@ jobs:
 
       - name: Build runtime
         run: |
-          runtime/build-runtime.sh arm64-v8a
+          set -o pipefail
+          runtime/build-runtime.sh arm64-v8a 2>&1 | tee /tmp/runtime.log
           python3 -I tooling/check_runtime_bundle.py arm64
 
       - name: Signing material
@@ -101,7 +102,21 @@ jobs:
             --dart-define=DSH_UPDATE_REPO=${{ github.repository }} \
             --dart-define=DSH_UPDATE_MIRROR= \
             --dart-define=DSH_UPDATE_FEED= \
-            --dart-define=DSH_UPDATE_MIRRORS=
+            --dart-define=DSH_UPDATE_MIRRORS= 2>&1 | tee /tmp/build.log
+
+      - name: Failure diagnostics
+        if: failure()
+        run: |
+          {
+            echo '### runtime tail'
+            echo '```'
+            tail -n 60 /tmp/runtime.log 2>/dev/null || echo '(no runtime log)'
+            echo '```'
+            echo '### build tail'
+            echo '```'
+            tail -n 120 /tmp/build.log 2>/dev/null || echo '(no build log)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify signature
         run: |
@@ -122,6 +137,8 @@ jobs:
           if-no-files-found: error
 
       - name: Publish APK to a release
+        if: success()
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: side-${{ github.run_number }}
@@ -130,3 +147,15 @@ jobs:
           files: |
             app/build/app/outputs/flutter-apk/app-arm64-release.apk
             app/build/app/outputs/flutter-apk/app-arm64-release.apk.sha256
+
+      - name: Publish failure log
+        if: failure()
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fail-${{ github.run_number }}
+          name: failure log ${{ github.run_number }}
+          body: Build failure logs for ${{ github.sha }}
+          files: |
+            /tmp/runtime.log
+            /tmp/build.log
