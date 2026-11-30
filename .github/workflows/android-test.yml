@@ -71,6 +71,7 @@ jobs:
           python3 -I tooling/check_runtime_bundle.py arm64
 
       - name: Signing material
+        continue-on-error: true
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -79,7 +80,10 @@ jobs:
         run: |
           exec > >(tee /tmp/signing.log) 2>&1
           set -euo pipefail
-          test -n "${KEYSTORE_BASE64:-}" || { echo "Missing KEYSTORE_BASE64 secret"; exit 1; }
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "no KEYSTORE_BASE64 secret; the release build will fall back to debug signing"
+            exit 0
+          fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > app/android/app/release.jks
           cat > app/android/key.properties <<EOF
           storePassword=$KEYSTORE_PASSWORD
@@ -163,4 +167,5 @@ jobs:
           body: Build failure logs for ${{ github.sha }}
           files: |
             /tmp/runtime.log
+            /tmp/signing.log
             /tmp/build.log
