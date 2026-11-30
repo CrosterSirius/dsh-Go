@@ -35,19 +35,27 @@ jobs:
           flutter-version: '3.47.7'
           cache: true
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
         run: |
           set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER" || { echo "sdkmanager not found at $SDKMANAGER"; exit 1; }
           FLUTTER_ROOT="$(dirname "$(dirname "$(command -v flutter)")")"
           GRADLE_EXT=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
           test -n "$GRADLE_EXT" || { echo "FlutterExtension not found"; exit 1; }
           NDK_VERSION=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$GRADLE_EXT" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
           COMPILE_SDK=$(grep -oE 'compileSdkVersion[^0-9]*[0-9]+' "$GRADLE_EXT" | grep -oE '[0-9]+$' | head -1)
           test -n "$NDK_VERSION" -a -n "$COMPILE_SDK" || { echo "cannot detect Flutter SDK levels"; exit 1; }
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;${COMPILE_SDK}.0.0" "ndk;${NDK_VERSION}" "cmake;3.22.1"
+          echo "NDK=$NDK_VERSION COMPILE_SDK=$COMPILE_SDK"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          for attempt in 1 2 3; do
+            if "$SDKMANAGER" --install "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;${COMPILE_SDK}.0.0" "ndk;${NDK_VERSION}" "cmake;3.22.1"; then
+              exit 0
+            fi
+            echo "sdkmanager attempt $attempt failed; retrying"
+            sleep 15
+          done
+          exit 1
 
       - name: Cache runtime downloads
         uses: actions/cache@v4
