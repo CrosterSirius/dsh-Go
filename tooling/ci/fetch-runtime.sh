@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# Fetch the Android runtime bundle out of an upstream release APK.
+# Lift the Android runtime bundle out of the matching upstream release APK.
 #
-# A release APK needs `runtime/out/<abi>/assets/runtime` and the JNI libraries
-# listed in that manifest. This repository ships neither, so CI lifts them out of
-# the matching upstream APK (the same bytes the official build carries) and lets
-# check_runtime_bundle.py verify the manifest digests before Gradle packages it.
+# Building runtime/ from scratch downloads the Ubuntu base image from a mirror
+# that is not always reachable from GitHub runners. The official APK already
+# carries the exact same bytes, so take them from there and let
+# tooling/check_runtime_bundle.py verify the manifest digests.
 #
 #   tooling/ci/fetch-runtime.sh [apk-path]
-#
-# UPSTREAM_APK_URL overrides the download; an existing apk-path is reused as is.
 set -euo pipefail
 ROOT=$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 APK=${1:-/tmp/upstream.apk}
@@ -18,7 +16,7 @@ OUT="$ROOT/runtime/out/$ABI"
 
 if [[ ! -s $APK ]]; then
   echo "fetch-runtime: downloading $URL"
-  curl -fL --retry 3 -o "$APK" "$URL"
+  curl -fL --retry 3 --retry-delay 5 -o "$APK" "$URL"
 fi
 
 rm -rf "$OUT/assets/runtime"
