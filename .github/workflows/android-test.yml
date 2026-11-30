@@ -3,7 +3,7 @@ name: Android test APK (side)
 on:
   workflow_dispatch:
   push:
-    branches: [ci-test]
+    branches: [ci-test, feature/yoyo-voice]
 
 permissions:
   contents: read

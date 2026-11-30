@@ -64,6 +64,7 @@ class PhoneA11yService : AccessibilityService() {
         excluded: Set<String>, packageName: String, requireIdle: Boolean): Boolean =
         companionScreens?.permitsCurrent(control, excluded, packageName, requireIdle) == true
     private var probe: A11yProbe? = null
+    private val yoyoWatch = YoyoVoiceWatch()
     private var receiverRegistered = false
     private var overlayContext: Context? = null
     private var destroyed = false
@@ -118,11 +119,13 @@ class PhoneA11yService : AccessibilityService() {
         } catch (e: Exception) { Log.w(TAG, "screen-off receiver", e) }
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) probe = A11yProbe(this, d, o).also { it.register() }
         Log.i(TAG, "accessibility service connected")
+        Log.i(YoyoVoiceWatch.TAG, "S1 watcher ready")
         PhoneRegistry.controlListener?.onAccessibilityChanged(true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event != null) eventTexts.record(event)
+        if (event != null) yoyoWatch.record(this, event)
         clock.tick(event?.packageName, event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
         if (event != null && event.eventType in setOf(AccessibilityEvent.TYPE_VIEW_CLICKED,
