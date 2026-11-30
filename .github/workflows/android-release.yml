@@ -1,0 +1,133 @@
+name: Android release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.7'
+          cache: true
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          set -euo pipefail
+          FLUTTER_ROOT="$(dirname "$(dirname "$(command -v flutter)")")"
+          GRADLE_EXT=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
+          test -n "$GRADLE_EXT" || { echo "FlutterExtension not found"; exit 1; }
+          NDK_VERSION=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$GRADLE_EXT" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          COMPILE_SDK=$(grep -oE 'compileSdkVersion[^0-9]*[0-9]+' "$GRADLE_EXT" | grep -oE '[0-9]+$' | head -1)
+          test -n "$NDK_VERSION" -a -n "$COMPILE_SDK" || { echo "cannot detect Flutter SDK levels"; exit 1; }
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;${COMPILE_SDK}.0.0" "ndk;${NDK_VERSION}" "cmake;3.22.1"
+
+      - name: Cache runtime downloads
+        uses: actions/cache@v4
+        with:
+          path: runtime/.cache
+          key: runtime-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-
+
+      - name: Build runtime
+        run: |
+          runtime/build-runtime.sh arm64-v8a
+          python3 -I tooling/check_runtime_bundle.py arm64
+
+      - name: Signing material
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "${KEYSTORE_BASE64:-}" || { echo "Missing KEYSTORE_BASE64 secret"; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > app/android/app/release.jks
+          cat > app/android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=$GITHUB_WORKSPACE/app/android/app/release.jks
+          EOF
+
+      - name: Check tag matches pubspec version
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)
+          test -n "$VERSION"
+          test "${GITHUB_REF_NAME}" = "v${VERSION}" || {
+            echo "tag ${GITHUB_REF_NAME} does not match v${VERSION} from app/pubspec.yaml"
+            exit 1
+          }
+
+      - name: Flutter deps
+        working-directory: app
+        run: |
+          set -euo pipefail
+          FLUTTER_ROOT="$(dirname "$(dirname "$(command -v flutter)")")"
+          flutter pub get --enforce-lockfile
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+
+      - name: Build release APK
+        run: |
+          set -euo pipefail
+          tooling/build-apk.sh --no-companion --no-star -- \
+            --dart-define=DSH_UPDATE_REPO=${{ github.repository }} \
+            --dart-define=DSH_UPDATE_MIRROR= \
+            --dart-define=DSH_UPDATE_FEED= \
+            --dart-define=DSH_UPDATE_MIRRORS=
+
+      - name: Verify signature
+        run: |
+          set -euo pipefail
+          APK=app/build/app/outputs/flutter-apk/app-arm64-release.apk
+          test -f "$APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -n1)
+          "$APKSIGNER" verify -v --min-sdk-version 21 --print-certs "$APK"
+
+      - name: Release notes
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## What's changed
+
+          - Fork build for self-use.
+          EOF
+
+      - name: Generate release assets
+        env:
+          DSH_RELEASE_REPO: ${{ github.repository }}
+        run: |
+          python3 tooling/release_assets.py --notes release-notes.md --delta-from 0
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: DSH Go ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: dist/*
+          draft: false
+          prerelease: false
