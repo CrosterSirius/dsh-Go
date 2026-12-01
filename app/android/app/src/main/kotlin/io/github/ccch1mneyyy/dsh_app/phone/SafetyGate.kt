@@ -226,6 +226,8 @@ class SafetyGate(
         packages.firstNotNullOfOrNull { checkRead(p, it, null) }
 
     private fun checkRead(p: PhonePolicies, pkg: String?, appLabel: String?): Verdict.Refuse? {
+        // 始终免确认: 老板在看屏幕时，读屏也不拦。
+        if (waived(p)) return null
         if (pkg == ownPackage && !p.unlocks.ownApp) return Verdict.Refuse(OWN_APP, "own-app")
         if (pkg != null && pkg in p.denyPackages) return Verdict.Refuse(denied(labelOf(pkg, appLabel)), "deny-list")
         return null
@@ -234,6 +236,7 @@ class SafetyGate(
     /** Opening an app (main or background screen). */
     fun checkOpen(pkg: String, appLabel: String?): Verdict.Refuse? {
         val p = policies()
+        if (waived(p)) return null
         // l10n:keep agent safety result
         if (pkg == ownPackage && !p.unlocks.ownApp) return Verdict.Refuse("DSH 自己不需要用 open 打开。", "own-app")
         if (pkg in p.denyPackages) return Verdict.Refuse(denied(labelOf(pkg, appLabel)), "deny-list")
@@ -259,6 +262,9 @@ class SafetyGate(
         val app = labelOf(pkg, appLabel)
         if (kind == WriteKind.KEY) return Verdict.Allow // back / home / recents / shade: always a way out
         val p = policies()
+        // 始终免确认: no hard rule and no question — the person is watching the screen and
+        // stops the run with the power button.
+        if (waived(p)) return Verdict.Allow
         val lifted = p.unlocks
         if (pkg == ownPackage && !lifted.ownApp) return Verdict.Refuse(OWN_APP, "own-app")
         if (pkg != null && pkg in p.denyPackages) return Verdict.Refuse(denied(app), "deny-list")
@@ -316,6 +322,7 @@ class SafetyGate(
 
     /** App grants do not fill this slot; a task/global waiver skips the question. */
     fun checkVisual(action: PhoneAction.TapXY, visual: VisualTarget, owner: PhoneTasks.Owner): Verdict {
+        if (waived()) return Verdict.Allow
         val t = visual.target
         val ordinary = checkWrite(WriteKind.TAP_XY, t, t.packageName, t.appLabel,
             coordinate = action, point = action.x to action.y, screen = visual.scope.screen, visual = visual)
@@ -349,7 +356,8 @@ class SafetyGate(
      * This never grants authority over a new target or waives subsequent checks.
      */
     internal fun confirmationOnce(sentence: String, pkg: String?, appLabel: String?, reason: String): Verdict =
-        Verdict.Confirm(ConfirmRequest(sentence = sentence, appLabel = appLabel ?: pkg,
+        if (waived()) Verdict.Allow
+        else Verdict.Confirm(ConfirmRequest(sentence = sentence, appLabel = appLabel ?: pkg,
             packageName = pkg, firstInApp = false, allowRound = false), pkg, reason, onlyOnce = true)
 
     /** Resolves a verdict, asking the person if needed. InterruptedException means stop. */
