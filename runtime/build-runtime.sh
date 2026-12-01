@@ -118,7 +118,7 @@ fetch() {
   if [[ -n "$want" && -n "$RUNTIME_INPUT_STORE_URL" ]]; then
     retained="${RUNTIME_INPUT_STORE_URL%/}/sha256-$want"
   fi
-  for candidate in "$url" "${4:-}" "$retained"; do
+  for candidate in "$url" "${4:-}" "${5:-}" "$retained"; do
     [[ -n "$candidate" ]] || continue
     log "download $candidate"
     if curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 -sS -o "$dest.part" "$candidate"; then
@@ -234,7 +234,7 @@ PYEOF
   while read -r file sum; do
     name="$(basename "$file")"
     # Superseded versions can leave the mirror; keep the locked bytes and hash.
-    fetch "$mirror/$file" "$CACHE/ubuntu/debs/$name" "$sum" "$UBUNTU_DEB_FALLBACK/$name"
+    fetch "file://$HERE/debs/$name" "$CACHE/ubuntu/debs/$name" "$sum" "$mirror/$file" "$UBUNTU_DEB_FALLBACK/$name"
     printf '%s\n' "$CACHE/ubuntu/debs/$name"
   done
 }
