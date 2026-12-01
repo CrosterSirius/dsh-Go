@@ -16,6 +16,9 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
@@ -65,6 +68,9 @@ class PhoneA11yService : AccessibilityService() {
         companionScreens?.permitsCurrent(control, excluded, packageName, requireIdle) == true
     private var probe: A11yProbe? = null
     private val yoyoWatch = YoyoVoiceWatch()
+    private var yoyoOverlay: YoyoSessionOverlay? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastYoyoHit = 0L
     private var receiverRegistered = false
     private var overlayContext: Context? = null
     private var destroyed = false
@@ -119,13 +125,15 @@ class PhoneA11yService : AccessibilityService() {
         } catch (e: Exception) { Log.w(TAG, "screen-off receiver", e) }
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) probe = A11yProbe(this, d, o).also { it.register() }
         Log.i(TAG, "accessibility service connected")
-        Log.i(YoyoVoiceWatch.TAG, "S1 watcher ready")
+        yoyoWatch.init(this)
+        yoyoOverlay = YoyoSessionOverlay(this)
+        YoyoLog.write("S2", "overlay ready")
         PhoneRegistry.controlListener?.onAccessibilityChanged(true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event != null) eventTexts.record(event)
-        if (event != null) yoyoWatch.record(this, event)
+        if (event != null && yoyoWatch.record(this, event)) onYoyoVoiceHit()
         clock.tick(event?.packageName, event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
         if (event != null && event.eventType in setOf(AccessibilityEvent.TYPE_VIEW_CLICKED,
@@ -138,6 +146,19 @@ class PhoneA11yService : AccessibilityService() {
         if (event != null && invalidatesVisual(event.eventType) {
             overlay?.ownsWindow(event.windowId) == true
         }) driver?.windowChanged()
+    }
+
+    /**
+     * S2 spike: YOYO voice overlay was found. Dismiss it with BACK, then raise the minimal
+     * floating microphone panel. Never opens a full-screen voice Activity.
+     */
+    private fun onYoyoVoiceHit() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastYoyoHit < 1200L) return
+        lastYoyoHit = now
+        YoyoLog.write("S2", "hit -> BACK")
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        mainHandler.postDelayed({ yoyoOverlay?.showFromHit() }, 140L)
     }
 
     /**
@@ -196,6 +217,8 @@ class PhoneA11yService : AccessibilityService() {
             d?.close()
             companionScreens?.close()
             companionScreens = null
+            yoyoOverlay?.destroy()
+            yoyoOverlay = null
             probe?.unregister()
             probe = null
             if (receiverRegistered) { runCatching { unregisterReceiver(screenOff) }; receiverRegistered = false }
