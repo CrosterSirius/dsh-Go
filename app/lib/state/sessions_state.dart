@@ -17,6 +17,9 @@ import 'read_list_identity.dart';
 import 'settings_state.dart';
 import 'workspaces_state.dart';
 
+/// 私人助理的固定会话（与桌面端同一个）。它在抽屉里有自己的入口，不再作为一行出现在列表里。
+const privateAssistantSessionId = 'session-b5f823b5-e8c3-4815-990b-e3cc9f316837';
+
 /// Default working directory for sessions created on the phone.
 String get localWorkspaceDir => LocalPaths.workspace;
 
@@ -346,6 +349,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
                     !s.isSubagent &&
                     !_archived.contains(s.sessionId) &&
                     !pendingIds.contains(s.sessionId) &&
+                    s.sessionId != privateAssistantSessionId &&
                     !companion(host, s.sessionId),
               )
               .toList()
@@ -353,6 +357,10 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
           _origin,
         );
   }
+
+  /// Whether the Host still lists [sessionId], including rows hidden from the
+  /// drawer (the private assistant's fixed conversation).
+  bool contains(String sessionId) => _all.any((s) => s.sessionId == sessionId);
 
   /// The last `session/list`, with the titles read since ([_readTitles]).
   List<SessionSummary> _rows() => _titles.isEmpty ? _all : [for (final s in _all) _withTitle(s)];

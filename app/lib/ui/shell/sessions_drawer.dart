@@ -209,10 +209,8 @@ class SessionsDrawer extends ConsumerWidget {
       // 私人助理: the fixed conversation the desktop entry opens, one tap away.
       PrivateAssistantRow(
         onTap: () {
-          const fixed = 'session-b5f823b5-e8c3-4815-990b-e3cc9f316837';
-          final sessions = ref.read(drawerScopeProvider)?.sessions ?? const [];
-          final known = sessions.any((s) => s.sessionId == fixed);
-          ref.read(currentSessionProvider.notifier).select(known ? fixed : null);
+          final known = ref.read(sessionsProvider.notifier).contains(privateAssistantSessionId);
+          ref.read(currentSessionProvider.notifier).select(known ? privateAssistantSessionId : null);
           onClose();
         },
       ),
