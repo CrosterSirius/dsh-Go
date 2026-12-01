@@ -1344,6 +1344,7 @@ class ChatController extends Notifier<ChatState> {
     SendMode mode = SendMode.now,
     bool verbatim = false,
     String? originalRequestId,
+    bool freshRequestId = false,
     Future<bool> Function(String requestId)? beforeDeliver,
     bool Function()? deliveryAllowed,
   }) async {
@@ -1357,7 +1358,10 @@ class ChatController extends Notifier<ChatState> {
     if (!ref.mounted || !identical(client, _client) || !_canControl) return false;
     final operation = _ChatOperation(ref, client, _syncScope);
     final content = _contentKey(body, attachments);
-    final retrying = originalRequestId != null || _unsettled?.content == content;
+    // An explicit retry of a prompt the Host already dropped must not reuse its
+    // request id: the engine dedups ids since 0.2.2-rc.2, so the redelivery
+    // would be dropped again (upstream #1132).
+    final retrying = !freshRequestId && (originalRequestId != null || _unsettled?.content == content);
     final requestId = originalRequestId ?? (retrying ? _unsettled!.requestId : _requestId());
     _unsettled = null;
     // Retired on the same Host: the text comes back. A send that may have landed (or a retry of
@@ -1492,7 +1496,7 @@ class ChatController extends Notifier<ChatState> {
         for (final p in _pending) p.requestId == current.requestId ? p.failedAt(p.failureSeq!, editedText: edited) : p,
       ]);
       state = state.copyWith(pending: _placePending());
-      final ok = await send(edited, attachments: current.attachments);
+      final ok = await send(edited, attachments: current.attachments, freshRequestId: true);
       if (!_currentOperation(operation)) return false;
       if (ok) {
         _pending = List.unmodifiable(_pending.where((p) => p.requestId != current.requestId));
