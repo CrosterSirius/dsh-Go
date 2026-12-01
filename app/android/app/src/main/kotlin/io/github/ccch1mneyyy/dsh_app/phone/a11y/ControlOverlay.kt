@@ -806,9 +806,15 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
      * stroke.
      */
     private fun syncBeam() {
-        beam.set(on = edgeGlow && pill != null && !stoppedNote && handoffCard == null && !onBackground(), paused = paused)
+        val on = edgeGlow && pill != null && !stoppedNote && handoffCard == null && !onBackground()
+        beam.set(on = on, paused = paused)
         beam.setHidden(captureHidden || passThrough)
+        // 操控结束后彩光不能常亮：最后一次状态变化 1.5 秒后自动熄灭，下次操控再亮。
+        main.removeCallbacks(beamDim)
+        if (on) main.postDelayed(beamDim, 1500)
     }
+
+    private val beamDim = Runnable { beam.set(on = false, paused = true) }
 
     /** 「已解除限制」 in bold over what is lifted (「系统设置、密码和验证码」), a size smaller. */
     private fun unlockedLine(u: PhoneUnlocks): CharSequence {

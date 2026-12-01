@@ -48,7 +48,7 @@ object PhoneAndroidShell {
 
     fun run(request: Request, owner: PhoneTasks.Owner, tasks: PhoneTasks, scope: SerialWorker.Scope,
             executor: PhoneShellExecutor?, enabled: () -> Boolean, locked: () -> Boolean,
-            gate: () -> UserGate?, ui: PhoneUiText): Map<String, Any?> {
+            gate: () -> UserGate?, ui: PhoneUiText, waived: () -> Boolean): Map<String, Any?> {
         fun live() = tasks.isCurrent(owner) && !tasks.isPaused && enabled() && !locked() &&
             !Thread.currentThread().isInterrupted
         // 通道未开启 / 锁屏 / 本轮已结束 refuse this one command; they never end the turn.
@@ -59,7 +59,7 @@ object PhoneAndroidShell {
         return executor.execute(owner.taskId, request.command, request.timeoutMs, ::live) { backend, uid ->
             if (!live()) Decision.STOP
             else if (!(backend == "adb" && uid == 2000 || backend == "shizuku" && uid in setOf(0, 2000))) Decision.DENY
-            else if (tasks.hasGrant(null, GRANT)) Decision.ALLOW_ONCE
+            else if (tasks.hasGrant(null, GRANT) || waived()) Decision.ALLOW_ONCE
             else {
                 val prompt = ConfirmRequest(
                     ui.get("phone_shell_confirm",
