@@ -25,10 +25,13 @@ class PrivateAssistantRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(currentSessionProvider) == privateAssistantSessionId;
+    // The drawer filters this fixed session out of the state list, so read the
+    // controller's full snapshot (watch the state to rebuild on running changes).
+    ref.watch(sessionsProvider);
     final summary = ref
-        .watch(sessionsProvider)
-        .value
-        ?.where((s) => s.sessionId == privateAssistantSessionId)
+        .read(sessionsProvider.notifier)
+        .allSessions
+        .where((s) => s.sessionId == privateAssistantSessionId)
         .firstOrNull;
     final running = summary?.running ?? false;
     final pending = ref.watch(pendingInteractionsProvider)[privateAssistantSessionId];
