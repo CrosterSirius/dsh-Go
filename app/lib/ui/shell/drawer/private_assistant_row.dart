@@ -103,15 +103,7 @@ class PrivateAssistantRow extends ConsumerWidget {
                         shape: BoxShape.circle,
                       ),
                     )
-                  else
-                    Text(
-                      '固定会话',
-                      maxLines: 1,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: DshColors.of(context).textTertiary,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
+
                 ],
               ),
             ),
