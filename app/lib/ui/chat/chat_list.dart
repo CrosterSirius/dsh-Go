@@ -1240,11 +1240,10 @@ class _ChatListState extends ConsumerState<ChatList> with SingleTickerProviderSt
       pendingIcon: prompt.failed ? AppIcons.error : icon,
       pendingActions: [
         if (prompt.failed && prompt.resendable) (appL10n.chatEditFailedSubmission, () => _editFailedSubmission(prompt)),
-        if (canAct && prompt.resendable && widget.onSendNow != null)
-          (_running ? appL10n.chatSendNow : appL10n.commonSend, () => widget.onSendNow!(prompt)),
+        // 点发送＝插话、长按＝排队：一条已在队列里的消息不再挂「立即发送/撤回」，
+        // 想打断就先点停止再发（2026-12-01 老板定的交互）。
         if (canAct && _running && prompt.slot == InboxSlot.nextTurn)
           (appL10n.chatSwitchToSteer, () => chat.steerQueued(prompt)),
-        if (canAct && widget.onWithdraw != null) (appL10n.chatWithdraw, () => widget.onWithdraw!(prompt)),
       ],
     );
   }
