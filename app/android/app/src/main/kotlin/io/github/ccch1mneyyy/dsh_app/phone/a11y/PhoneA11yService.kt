@@ -73,6 +73,12 @@ class PhoneA11yService : AccessibilityService() {
     private var yoyoOverlay: YoyoSessionOverlay? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastYoyoHit = 0L
+    private var yoyoHitAt = 0L
+    private var yoyoBackTries = 0
+    private var yoyoPanelShown = false
+    private var yoyoHitToken = 0
+    private val yoyoBackIntervalMs = 120L
+    private val yoyoBackMaxTries = 10
     private var receiverRegistered = false
     private var overlayContext: Context? = null
     private var destroyed = false
@@ -151,29 +157,57 @@ class PhoneA11yService : AccessibilityService() {
     }
 
     /**
-     * S2 spike: YOYO voice overlay was found. Dismiss it with BACK, then raise the minimal
-     * floating microphone panel. Never opens a full-screen voice Activity.
+     * S2: YOYO's voice overlay appeared. YOYO swallows BACK for roughly the first half second
+     * while its window settles, so one BACK at hit time is lost. Retry every 120 ms (up to
+     * 1.2 s), checking the window before each attempt and stopping the moment it is gone; then
+     * raise the floating microphone panel. If BACK never lands, tap blank space above YOYO's
+     * content as the fallback. Never opens a full-screen voice Activity.
      */
     private fun onYoyoVoiceHit() {
         val now = SystemClock.uptimeMillis()
         if (now - lastYoyoHit < 1200L) return
         lastYoyoHit = now
-        // Try BACK first; if YOYO's voice overlay swallows it, tap blank space outside
-        // its content as the fallback.
-        YoyoLog.write("S2", "hit -> BACK")
+        yoyoHitAt = now
+        yoyoBackTries = 0
+        yoyoPanelShown = false
+        val token = ++yoyoHitToken
+        YoyoLog.write("S2", "hit -> BACK retry every ${yoyoBackIntervalMs}ms")
+        mainHandler.postDelayed({ yoyoBackStep(token) }, 0L)
+    }
+
+    /** One BACK attempt; stops at the first sign YOYO is gone. */
+    private fun yoyoBackStep(token: Int) {
+        if (token != yoyoHitToken || yoyoPanelShown) return
+        if (!yoyoStillActive()) return yoyoPanel(token, "closed")
+        if (yoyoBackTries >= yoyoBackMaxTries) {
+            // The last BACKs may still be closing YOYO; let it settle before a touch lands.
+            mainHandler.postDelayed({ yoyoTapFallback(token) }, 200L)
+            return
+        }
+        yoyoBackTries++
+        YoyoLog.write("S2", "BACK#$yoyoBackTries +${SystemClock.uptimeMillis() - yoyoHitAt}ms")
         performGlobalAction(GLOBAL_ACTION_BACK)
-        mainHandler.postDelayed({
-            if (yoyoStillActive()) {
-                val metrics = resources.displayMetrics
-                val tapX = metrics.widthPixels / 2f
-                val tapY = metrics.heightPixels * 0.12f
-                YoyoLog.write("S2", "BACK missed -> tap blank x=$tapX y=$tapY")
-                tapAt(tapX, tapY)
-                mainHandler.postDelayed({ yoyoOverlay?.showFromHit() }, 200L)
-            } else {
-                yoyoOverlay?.showFromHit()
-            }
-        }, 350L)
+        mainHandler.postDelayed({ yoyoBackStep(token) }, yoyoBackIntervalMs)
+    }
+
+    /** BACK never landed: tap blank space above YOYO's content, then raise the panel. */
+    private fun yoyoTapFallback(token: Int) {
+        if (token != yoyoHitToken || yoyoPanelShown) return
+        if (!yoyoStillActive()) return yoyoPanel(token, "closed")
+        val metrics = resources.displayMetrics
+        val tapX = metrics.widthPixels / 2f
+        val tapY = metrics.heightPixels * 0.12f
+        YoyoLog.write("S2", "BACK no effect after $yoyoBackTries tries -> tap blank x=$tapX y=$tapY")
+        tapAt(tapX, tapY)
+        mainHandler.postDelayed({ yoyoPanel(token, "tapped") }, 200L)
+    }
+
+    /** YOYO is gone (or was tapped away); show the mic panel once for this hit. */
+    private fun yoyoPanel(token: Int, how: String) {
+        if (token != yoyoHitToken || yoyoPanelShown) return
+        yoyoPanelShown = true
+        YoyoLog.write("S2", "yoyo $how after ${SystemClock.uptimeMillis() - yoyoHitAt}ms")
+        yoyoOverlay?.showFromHit()
     }
 
     /** One short tap; the service declares canPerformGestures. */
@@ -247,6 +281,7 @@ class PhoneA11yService : AccessibilityService() {
             d?.close()
             companionScreens?.close()
             companionScreens = null
+            yoyoHitToken++
             yoyoOverlay?.destroy()
             yoyoOverlay = null
             probe?.unregister()
