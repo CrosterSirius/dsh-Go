@@ -263,12 +263,15 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
                 paused = false
                 line = null
                 steps.clear()
+                main.removeCallbacks(beamDim)
+                beam.set(on = false, paused = true)
                 removePill(animated = true, preservePrompts = true)
             } else {
                 val l = StatusLines(AppStrings.get(service, R.string.phone_waived_status), AppStrings.get(service, R.string.phone_acting)).parse(text)
                 line = l
                 steps.add(l)
                 showPill()
+                flashBeam()
             }
         }
     }
@@ -806,15 +809,19 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
      * stroke.
      */
     private fun syncBeam() {
-        val on = edgeGlow && pill != null && !stoppedNote && handoffCard == null && !onBackground()
-        beam.set(on = on, paused = paused)
+        // 彩光只由每次操控动作点亮（flashBeam），这里只负责截图/穿透时隐藏，
+        // 避免悬浮条还在时被反复 sync 点亮而常亮。
         beam.setHidden(captureHidden || passThrough)
-        // 操控结束后彩光不能常亮：最后一次状态变化 1.5 秒后自动熄灭，下次操控再亮。
-        main.removeCallbacks(beamDim)
-        if (on) main.postDelayed(beamDim, 1500)
     }
 
     private val beamDim = Runnable { beam.set(on = false, paused = true) }
+
+    private fun flashBeam() {
+        if (!edgeGlow) return
+        beam.set(on = true, paused = paused)
+        main.removeCallbacks(beamDim)
+        main.postDelayed(beamDim, 1500)
+    }
 
     /** 「已解除限制」 in bold over what is lifted (「系统设置、密码和验证码」), a size smaller. */
     private fun unlockedLine(u: PhoneUnlocks): CharSequence {
