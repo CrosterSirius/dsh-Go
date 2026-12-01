@@ -8,7 +8,6 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Canvas
@@ -30,7 +29,7 @@ import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-internal class YoyoSessionOverlay(private val service: AccessibilityService) {
+internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private val main = Handler(Looper.getMainLooper())
     private var root: View? = null
     private var wm: WindowManager? = null
