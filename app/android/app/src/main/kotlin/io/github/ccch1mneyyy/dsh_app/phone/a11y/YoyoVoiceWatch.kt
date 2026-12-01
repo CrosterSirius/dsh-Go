@@ -55,8 +55,12 @@ internal class YoyoVoiceWatch {
     private fun isYoyoVoice(event: AccessibilityEvent, summary: String): Boolean {
         val text = "${event.className} $summary".lowercase()
         // LensTouch / camera assistant shares the magicvoice package; never take it over.
-        if (text.contains("lenstouch") || text.contains("lens_touch") || text.contains("camera")) return false
-        return text.contains("floatcontentlayout") || text.contains("yoyo") || text.contains("悠悠")
+        if (text.contains("lenstouch") || text.contains("lens touch") || text.contains("camera")) return false
+        // The YOYO voice overlay is a magicvoice system window, active and focused; its
+        // AccessibilityWindowInfo title is null and the root class is FrameLayout.
+        return summary.contains("rootPkg=com.hihonor.magicvoice") &&
+            summary.contains("active=true") &&
+            summary.contains("focused=true")
     }
 
     companion object {
