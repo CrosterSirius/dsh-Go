@@ -5,7 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/sessions_state.dart' show currentSessionProvider, privateAssistantSessionId;
+import '../../../state/sessions_state.dart' show currentSessionProvider, privateAssistantSessionId;
 import '../../theme/theme.dart';
 
 /// 「私人助理」: one fixed destination above the filters. On the server host it
