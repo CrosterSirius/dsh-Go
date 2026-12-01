@@ -969,66 +969,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
   }
 
-  /// Long-press on send while a turn runs: how this message should land.
+  /// Long-press on send: queue behind the running turn (a plain tap steers).
+  /// Stopping first and sending is still possible: stop, then send.
   Future<void> _sendOptions() async {
     final sessionId = ref.read(currentSessionProvider);
     final running = sessionId != null && ref.read(chatProvider(sessionId)).running;
-    if (!running) return _send();
-    // The choice belongs to the draft and connection that opened this menu.
-    // A surviving sheet must not send a newly selected conversation or draft.
-    final scope = _draftScope;
-    final client = ref.read(activeConnectionProvider).value?.client;
-    final generation = client?.mux.generation;
-    final readyNumber = client?.mux.lastReadyGenerationNumber;
-    final text = _input.text;
-    final drafts = _drafts;
-    final quote = ref.read(composerQuoteProvider)[sessionId];
-    final mode = await showAppSheet<SendMode>(
-      context,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SheetTitleBar(appL10n.chatSendMode),
-            SheetGroup(
-              margin: const EdgeInsets.symmetric(horizontal: SheetTitleBar.inset),
-              children: [
-                for (final (mode, icon, title, subtitle) in [
-                  (SendMode.steer, AppIcons.steer, appL10n.chatSteer, appL10n.chatSteerHint),
-                  (SendMode.interrupt, AppIcons.interrupt, appL10n.chatInterruptAndSend, appL10n.chatInterruptHint),
-                  (SendMode.queue, AppIcons.queued, appL10n.chatQueue, appL10n.chatQueueHint),
-                ])
-                  SettingsTile(
-                    tinted: false,
-                    chevron: false,
-                    icon: icon,
-                    title: title,
-                    subtitle: subtitle,
-                    onTap: () => Navigator.pop(sheet, mode),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-          ],
-        ),
-      ),
-    );
-    if (mode == null ||
-        !mounted ||
-        !identical(_draftScope, scope) ||
-        _draftKey != sessionId ||
-        ref.read(currentSessionProvider) != sessionId ||
-        client == null ||
-        !_sameConnection(client, generation) ||
-        client.mux.lastReadyGenerationNumber != readyNumber ||
-        _input.text != text ||
-        !identical(_drafts, drafts) ||
-        ref.read(composerQuoteProvider)[sessionId] != quote) {
-      return;
-    }
-    await _send(mode: mode);
+    await _send(mode: running ? SendMode.queue : SendMode.now);
   }
 
   /// 「立即发送」 / 「发送」 on a waiting message.
