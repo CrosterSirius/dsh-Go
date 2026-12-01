@@ -158,19 +158,21 @@ class PhoneA11yService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         if (now - lastYoyoHit < 1200L) return
         lastYoyoHit = now
-        // BACK is swallowed by YOYO's voice overlay on MagicOS; a tap on blank space
-        // outside its content dismisses it, so tap first and keep BACK as a fallback.
-        val metrics = resources.displayMetrics
-        val tapX = metrics.widthPixels / 2f
-        val tapY = metrics.heightPixels * 0.12f
-        YoyoLog.write("S2", "hit -> tap blank x=$tapX y=$tapY")
-        tapAt(tapX, tapY)
+        // Try BACK first; if YOYO's voice overlay swallows it, tap blank space outside
+        // its content as the fallback.
+        YoyoLog.write("S2", "hit -> BACK")
+        performGlobalAction(GLOBAL_ACTION_BACK)
         mainHandler.postDelayed({
             if (yoyoStillActive()) {
-                YoyoLog.write("S2", "blank tap missed -> BACK")
-                performGlobalAction(GLOBAL_ACTION_BACK)
+                val metrics = resources.displayMetrics
+                val tapX = metrics.widthPixels / 2f
+                val tapY = metrics.heightPixels * 0.12f
+                YoyoLog.write("S2", "BACK missed -> tap blank x=$tapX y=$tapY")
+                tapAt(tapX, tapY)
+                mainHandler.postDelayed({ yoyoOverlay?.showFromHit() }, 200L)
+            } else {
+                yoyoOverlay?.showFromHit()
             }
-            yoyoOverlay?.showFromHit()
         }, 350L)
     }
 
