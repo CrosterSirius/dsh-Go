@@ -997,7 +997,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
               children: [
                 for (final (mode, icon, title, subtitle) in [
                   (SendMode.steer, AppIcons.steer, appL10n.chatSteer, appL10n.chatSteerHint),
-                  (SendMode.interrupt, AppIcons.interrupt, appL10n.chatInterruptAndSend, appL10n.chatInterruptHint),
                   (SendMode.queue, AppIcons.queued, appL10n.chatQueue, appL10n.chatQueueHint),
                 ])
                   SettingsTile(
