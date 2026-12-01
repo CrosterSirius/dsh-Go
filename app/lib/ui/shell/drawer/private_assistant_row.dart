@@ -5,7 +5,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../state/sessions_state.dart' show currentSessionProvider, privateAssistantSessionId;
+import '../../../state/session_attention_state.dart'
+    show unreadSessionIdsProvider, pendingInteractionsProvider, PendingKind;
+import '../../../state/sessions_state.dart'
+    show currentSessionProvider, privateAssistantSessionId, sessionsProvider;
+import '../../common/status_dot.dart';
 import '../../theme/theme.dart';
 
 /// 「私人助理」: one fixed destination above the filters. On the server host it
@@ -21,6 +25,14 @@ class PrivateAssistantRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(currentSessionProvider) == privateAssistantSessionId;
+    final summary = ref
+        .watch(sessionsProvider)
+        .value
+        ?.where((s) => s.sessionId == privateAssistantSessionId)
+        .firstOrNull;
+    final running = summary?.running ?? false;
+    final pending = ref.watch(pendingInteractionsProvider)[privateAssistantSessionId];
+    final unread = ref.watch(unreadSessionIdsProvider).contains(privateAssistantSessionId);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final shape = Squircle.border(AppShape.md);
@@ -61,14 +73,42 @@ class PrivateAssistantRow extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  Text(
-                    '固定会话',
-                    maxLines: 1,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: DshColors.of(context).textTertiary,
-                      fontWeight: FontWeight.w400,
+                  // 与普通会话行一致：待确认 > 正在生成 > 未读，否则显示「固定会话」。
+                  if (pending != null)
+                    Text(
+                      pending.label,
+                      key: const ValueKey('private-assistant-pending'),
+                      maxLines: 1,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: DshColors.of(context).warning,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    )
+                  else if (running)
+                    const StatusDot(
+                      key: ValueKey('private-assistant-running'),
+                      tone: StatusTone.busy,
+                      size: 7,
+                    )
+                  else if (unread)
+                    Container(
+                      key: const ValueKey('private-assistant-unread'),
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: scheme.onSurfaceVariant,
+                        shape: BoxShape.circle,
+                      ),
+                    )
+                  else
+                    Text(
+                      '固定会话',
+                      maxLines: 1,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: DshColors.of(context).textTertiary,
+                        fontWeight: FontWeight.w400,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
