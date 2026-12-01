@@ -16,6 +16,8 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -156,10 +158,36 @@ class PhoneA11yService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         if (now - lastYoyoHit < 1200L) return
         lastYoyoHit = now
-        YoyoLog.write("S2", "hit -> BACK")
-        performGlobalAction(GLOBAL_ACTION_BACK)
-        mainHandler.postDelayed({ yoyoOverlay?.showFromHit() }, 140L)
+        // BACK is swallowed by YOYO's voice overlay on MagicOS; a tap on blank space
+        // outside its content dismisses it, so tap first and keep BACK as a fallback.
+        val metrics = resources.displayMetrics
+        val tapX = metrics.widthPixels / 2f
+        val tapY = metrics.heightPixels * 0.12f
+        YoyoLog.write("S2", "hit -> tap blank x=$tapX y=$tapY")
+        tapAt(tapX, tapY)
+        mainHandler.postDelayed({
+            if (yoyoStillActive()) {
+                YoyoLog.write("S2", "blank tap missed -> BACK")
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }
+            yoyoOverlay?.showFromHit()
+        }, 350L)
     }
+
+    /** One short tap; the service declares canPerformGestures. */
+    private fun tapAt(x: Float, y: Float) {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 60L))
+            .build()
+        runCatching { dispatchGesture(gesture, null, null) }
+    }
+
+    private fun yoyoStillActive(): Boolean = runCatching {
+        windows.any { w ->
+            w.isActive && runCatching { w.root?.packageName }.getOrNull() == "com.hihonor.magicvoice"
+        }
+    }.getOrDefault(false)
 
     /**
      * The system requests feedback interruption, not cancellation of the phone task.
