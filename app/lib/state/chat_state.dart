@@ -1008,6 +1008,24 @@ class ChatController extends Notifier<ChatState> {
     } else {
       _withdrawn.addAll(settled);
     }
+    // An interjection the Host never took before this turn ended has no next
+    // step to join any more. A canceled steer splice never becomes a claim, so
+    // without this the bubble stays at「插话中」forever (upstream #1132); mark it
+    // failed so the existing「编辑后重发」path can send it under a fresh id.
+    final lost = <String>{
+      for (final prompt in _pending)
+        if ((prompt.mode == SendMode.steer || prompt.slot == InboxSlot.nextStep) &&
+            !inbox.contains(prompt.requestId) &&
+            !_claimedAt.containsKey(prompt.requestId) &&
+            !_isMoving(prompt.requestId))
+          prompt.requestId,
+    };
+    if (lost.isNotEmpty) {
+      _withdrawn.removeAll(lost);
+      _pending = List.unmodifiable([
+        for (final prompt in _pending) lost.contains(prompt.requestId) ? prompt.failedAt(end.seq) : prompt,
+      ]);
+    }
   }
 
   /// Estimates [ChatState.clockSkew] from live durable events: arrival time
