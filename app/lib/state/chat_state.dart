@@ -553,6 +553,21 @@ class ChatController extends Notifier<ChatState> {
     return operation != null && _currentOperation(operation);
   }
 
+  /// [prompt] under another request id, same local bubble.
+  static PendingPrompt _movedTo(PendingPrompt prompt, String requestId) => PendingPrompt(
+    requestId: requestId,
+    text: prompt.text,
+    time: prompt.time,
+    mode: prompt.mode,
+    attachments: prompt.attachments,
+    inboxId: prompt.inboxId,
+    slot: prompt.slot,
+    resendable: prompt.resendable,
+    sourceKind: prompt.sourceKind,
+    sourceForm: prompt.sourceForm,
+    failureSeq: prompt.failureSeq,
+  );
+
   void _finishMoving(_ChatOperation operation, String requestId) {
     if (identical(_moving[requestId], operation)) _moving.remove(requestId);
   }
@@ -2034,29 +2049,40 @@ class ChatController extends Notifier<ChatState> {
     Object? failure;
     for (final prompt in prompts) {
       if (!_currentOperation(operation)) return _retireTaken([...lost, prompt]);
+      // The Host dropped this prompt when it was taken out, and engines from
+      // 0.2.2-rc.2 dedupe a request id for good: putting it back needs a fresh
+      // one, and the local bubble moves with it so the echo lands there
+      // (upstream #1132).
+      final requestId = _requestId();
+      final moved = _movedTo(prompt, requestId);
+      _pending = List.unmodifiable([
+        for (final p in _pending) p.requestId == prompt.requestId ? moved : p,
+      ]);
+      _moving.remove(prompt.requestId);
+      _moving[requestId] = operation;
       try {
         await _deliver(
           operation,
           prompt.text,
           prompt.attachments,
           await _stageFiles(operation, prompt.attachments),
-          requestId: prompt.requestId,
+          requestId: requestId,
           mode: prompt.slot == InboxSlot.nextStep ? PromptMode.steer : PromptMode.queue,
         );
         if (!_currentOperation(operation)) return const [];
         // Back in the inbox: taking it out does not withdraw it.
-        _withdrawn.remove(prompt.requestId);
+        _withdrawn.remove(requestId);
       } catch (e) {
         if (!_currentOperation(operation)) return const [];
         // Its echo already came: it got there.
-        if (!_pending.any((p) => p.requestId == prompt.requestId)) continue;
-        lost.add(prompt);
+        if (!_pending.any((p) => p.requestId == requestId)) continue;
+        lost.add(moved);
         failure = e;
         if (_outcomeUnknown(e)) {
-          _unsettled = (content: _contentKey(prompt.text, prompt.attachments), requestId: prompt.requestId);
+          _unsettled = (content: _contentKey(prompt.text, prompt.attachments), requestId: requestId);
         }
       } finally {
-        if (_currentOperation(operation)) _finishMoving(operation, prompt.requestId);
+        if (_currentOperation(operation)) _finishMoving(operation, requestId);
       }
     }
     // Never return a retired Host's content into the replacement composer.
