@@ -228,6 +228,9 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }, ::prepareSkillRpc)
 
+    /** Streamable HTTP face of the same server for the app's own reverse tunnel (no socket, no token). */
+    private val gateway = PhoneGatewayServer(server, { line -> logger(line) })
+
     /** Private prepared invocation only; status/cancel/duplicates never take a Task admission. */
     private fun replayWork(call: McpServer.Dispatch.Call): PhoneCallWork {
         fun reply(value: Map<String, Any?>) = PhoneCallWork({ call.run { _, _, _ ->
@@ -466,6 +469,8 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             tasks.clearStop()
             val ep = bridge.start(withTcp = prefs.getBoolean(K_TCP_FALLBACK, false))
             PhoneGuest.writeConfig(rootfs, ep)
+            // Independent listener: a taken port (an older relay, a stale socket) only logs.
+            gateway.start()
             refreshScreenOff()
             emitStatus()
             true
@@ -536,7 +541,10 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         skillReplaySelections.retire()
         selfCheck.stop()
         background.sealTask()
-        if (stopTransport) bridge.stop()
+        if (stopTransport) {
+            gateway.stop()
+            bridge.stop()
+        }
         sessions.retire()
         displaySelection.clear()
         PhoneRegistry.overlayGate?.clearStatus { /* Stale displayed status only. */ }
