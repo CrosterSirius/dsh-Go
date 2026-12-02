@@ -9,11 +9,8 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../speech/deepseek_speech.dart';
 import '../state/streaming_asr_model_state.dart';
-import '../speech/voice_cloud.dart';
 import '../state/connection_state.dart';
-import '../state/voice_settings.dart';
 import 'voice_recipe.dart';
 import 'voice_recipe_backup.dart';
 import 'voice_recipe_builtins.dart';
@@ -189,43 +186,15 @@ class YoyoVoiceService {
   }
 
   Future<String> _transcribe(Uint8List wav) async {
-    // 优先在 App 进程内用已下载的 sherpa 模型识别：不依赖本机引擎、不切主机、离线可用。
+    // 识别只在 App 内用已下载的 sherpa 模型完成：不依赖本机引擎、不切主机、离线可用。
+    // 识别不出来的情况交给用户重试，不退回云端识别；云端只负责“指令匹配不上时执行”。
     final local = await _transcribeLocal(wav);
     if (local != null && local.trim().isNotEmpty) return local;
-    final resolver = _ref.read(voiceCloudProvider);
-    final modes = <VoiceMode>[];
-    try {
-      final current = await _ref.read(voiceSettingsProvider.notifier).ready();
-      if (current == VoiceMode.deepseek || current == VoiceMode.auto || current == VoiceMode.cloud) modes.add(current);
-    } on Object {
-      // 设置读取失败时仍尝试默认的云端识别。
-    }
-    for (final mode in [VoiceMode.deepseek, VoiceMode.cloud]) {
-      if (!modes.contains(mode)) modes.add(mode);
-    }
-    Object? last;
-    for (final mode in modes) {
-      VoiceCloud? cloud;
-      try {
-        cloud = await resolver(mode);
-      } on Object catch (error) {
-        last = error;
-        continue;
-      }
-      if (cloud == null) continue;
-      try {
-        final text = await cloud.transcribe(wav);
-        if (text.trim().isNotEmpty) return text;
-        last = const DeepSeekSpeechError(DeepSeekSpeechFailure.rejected);
-      } on Object catch (error) {
-        last = error;
-      }
-    }
-    throw last ?? const DeepSeekSpeechError(DeepSeekSpeechFailure.noCredential);
+    throw StateError('本地语音模型未就绪或没有听清，请先在设置 → 语音里确认模型已下载，然后再试一次。');
   }
 
   /// The downloaded SenseVoice model, run in this process. Null when it is not
-  /// installed or the decoder fails: the caller then falls back to the cloud.
+  /// installed or the decoder fails; the caller then asks the person to retry.
   Future<String?> _transcribeLocal(Uint8List wav) async {
     final pcm = _wavPcm(wav);
     if (pcm == null || pcm.isEmpty) return null;
