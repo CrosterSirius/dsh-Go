@@ -3,12 +3,14 @@
 // 学习。面板上的状态全部由这里推回原生。
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../speech/deepseek_speech.dart';
+import '../state/streaming_asr_model_state.dart';
 import '../speech/voice_cloud.dart';
 import '../state/connection_state.dart';
 import '../state/voice_settings.dart';
@@ -18,6 +20,7 @@ import 'voice_recipe_builtins.dart';
 import 'voice_recipe_executor.dart';
 import 'voice_recipe_learner.dart';
 import 'voice_recipe_store.dart';
+import '../voice/streaming_asr.dart';
 
 class YoyoVoiceService {
   YoyoVoiceService(this._ref);
@@ -186,6 +189,9 @@ class YoyoVoiceService {
   }
 
   Future<String> _transcribe(Uint8List wav) async {
+    // 优先在 App 进程内用已下载的 sherpa 模型识别：不依赖本机引擎、不切主机、离线可用。
+    final local = await _transcribeLocal(wav);
+    if (local != null && local.trim().isNotEmpty) return local;
     final resolver = _ref.read(voiceCloudProvider);
     final modes = <VoiceMode>[];
     try {
@@ -216,6 +222,60 @@ class YoyoVoiceService {
       }
     }
     throw last ?? const DeepSeekSpeechError(DeepSeekSpeechFailure.noCredential);
+  }
+
+  /// The downloaded SenseVoice model, run in this process. Null when it is not
+  /// installed or the decoder fails: the caller then falls back to the cloud.
+  Future<String?> _transcribeLocal(Uint8List wav) async {
+    final pcm = _wavPcm(wav);
+    if (pcm == null || pcm.isEmpty) return null;
+    StreamingAsr? asr;
+    StreamSubscription<StreamingAsrEvent>? sub;
+    try {
+      final store = await _ref.read(streamingAsrModelStoreProvider.future);
+      final model = await store.installed();
+      if (model == null) return null;
+      asr = StreamingAsr();
+      final finals = <String>[];
+      sub = asr.events.listen((event) {
+        if (event is StreamingAsrFinal && event.text.trim().isNotEmpty) finals.add(event.text.trim());
+      });
+      await asr.start(model);
+      const chunk = 3200; // 100 ms of 16 kHz PCM16.
+      for (var at = 0; at < pcm.length; at += chunk) {
+        final end = math.min(at + chunk, pcm.length);
+        await asr.feed(Uint8List.sublistView(pcm, at, end));
+      }
+      await asr.stop(finalize: true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      return finals.isEmpty ? null : finals.last;
+    } catch (_) {
+      return null;
+    } finally {
+      await sub?.cancel();
+      await asr?.dispose();
+    }
+  }
+
+  /// PCM bytes of a RIFF/WAVE file (the `data` chunk), or null when it is not one.
+  static Uint8List? _wavPcm(Uint8List bytes) {
+    if (bytes.length < 44) return null;
+    if (String.fromCharCodes(bytes.sublist(0, 4)) != 'RIFF' || String.fromCharCodes(bytes.sublist(8, 12)) != 'WAVE') {
+      return null;
+    }
+    final view = ByteData.sublistView(bytes);
+    var at = 12;
+    while (at + 8 <= bytes.length) {
+      final id = String.fromCharCodes(bytes.sublist(at, at + 4));
+      final size = view.getUint32(at + 4, Endian.little);
+      final start = at + 8;
+      if (id == 'data') {
+        final end = math.min(start + size, bytes.length);
+        return Uint8List.sublistView(bytes, start, end);
+      }
+      at = start + size + (size.isOdd ? 1 : 0);
+    }
+    return null;
   }
 
   void _panel(String status, {String detail = '', String phase = ''}) {
