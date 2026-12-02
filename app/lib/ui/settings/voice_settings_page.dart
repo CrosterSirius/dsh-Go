@@ -500,13 +500,23 @@ class VoiceModelCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(voiceModelName, style: settingsTitleStyle(context)),
+              Flexible(
+                child: Text(
+                  voiceModelName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: settingsTitleStyle(context),
+                ),
+              ),
               const SizedBox(width: 12),
               Flexible(
+                flex: 2,
                 child: Text(
                   status,
                   key: const ValueKey('voice-model-status'),
                   textAlign: TextAlign.end,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(color: statusColor),
                 ),
               ),
