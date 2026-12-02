@@ -192,7 +192,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "getTimeZoneId" -> result.success(TimeZone.getDefault().id)
                 "controlTurnActive" -> {
-                    PhoneControl.get(this).controlTurnActiveChanged(call.arguments as? Boolean ?: false)
+                    PhoneControl.controlTurnActiveChanged(call.arguments as? Boolean ?: false)
                     result.success(null)
                 }
                 "linkKeepAlive" -> {

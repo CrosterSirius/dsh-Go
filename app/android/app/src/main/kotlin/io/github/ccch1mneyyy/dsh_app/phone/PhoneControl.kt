@@ -231,14 +231,6 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     /** Streamable HTTP face of the same server for the app's own reverse tunnel (no socket, no token). */
     private val gateway = PhoneGatewayServer(server, { line -> logger(line) })
 
-    /** True while the conversation that drives the phone still runs; the edge beam follows it. */
-    @Volatile var turnActive = false
-
-    fun controlTurnActiveChanged(active: Boolean) {
-        turnActive = active
-        io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onTurnActiveChanged()
-    }
-
     /**
      * In-process tool dispatch for the YOYO voice panel. It takes the same
      * [McpServer] path as `tools/call` (no socket, no bridge token). The panel's
@@ -1195,6 +1187,14 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     }
 
     companion object {
+        /** True while the conversation that drives the phone still runs; the edge beam follows it. */
+        @Volatile var turnActive = false
+
+        fun controlTurnActiveChanged(active: Boolean) {
+            turnActive = active
+            io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onTurnActiveChanged()
+        }
+
         const val SERVER_VERSION = "1"
         private const val PREFS = "dsh_phone"
         private const val K_ENABLED = "enabled"
