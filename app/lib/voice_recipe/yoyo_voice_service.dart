@@ -7,11 +7,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../speech/deepseek_speech.dart';
 import '../speech/voice_cloud.dart';
 import '../state/streaming_asr_model_state.dart';
+import '../state/voice_model_state.dart' show voiceModelPlatformProvider;
 import '../state/voice_settings.dart';
 import '../state/connection_state.dart';
 import '../voice/wav_pcm.dart';
@@ -26,6 +28,7 @@ import 'voice_recipe_executor.dart';
 import 'voice_recipe_learner.dart';
 import 'voice_recipe_store.dart';
 import '../voice/streaming_asr.dart';
+import '../voice/voice_model_assets.dart' show VoiceModelPaths;
 
 class YoyoVoiceService {
   YoyoVoiceService(this._ref);
@@ -322,14 +325,73 @@ class YoyoVoiceService {
     throw last ?? const DeepSeekSpeechError(DeepSeekSpeechFailure.noCredential);
   }
 
-  /// The downloaded SenseVoice model, run in this process. Null when it is not
-  /// installed or the decoder fails; the caller then asks the person to retry.
+  /// Local recognition: the Chinese SenseVoice model in the on-device engine's
+  /// rootfs first (it is the model the app's own 语音模型 setting downloads),
+  /// then the smaller streaming decoder as a last resort. Null when neither
+  /// can read the clip; the caller then asks the person to retry.
   Future<String?> _transcribeLocal(Uint8List wav) async {
     final rate = wavSampleRate(wav);
     var pcm = wavPcm(wav);
     _log('local: wav=${wav.length} rate=${rate ?? -1} pcm=${pcm?.length ?? -1}');
     if (pcm == null || pcm.isEmpty) return null;
     if (rate != null) pcm = resample16k(pcm, rate);
+    final offline = await _transcribeOffline(pcm);
+    if (offline != null && offline.trim().isNotEmpty) return offline.trim();
+    return _transcribeStreaming(pcm);
+  }
+
+  /// SenseVoice (int8) from the engine's rootfs: offline, Chinese-first, and
+  /// the model the person already downloaded in 语音设置.
+  Future<String?> _transcribeOffline(Uint8List pcm) async {
+    sherpa.OfflineRecognizer? recognizer;
+    try {
+      sherpa.initBindings();
+      final files = await _ref.read(voiceModelPlatformProvider).files();
+      if (files == null) {
+        _log('offline: no rootfs');
+        return null;
+      }
+      final model = files.host('${VoiceModelPaths.recognizerDir}/model.int8.onnx');
+      final tokens = files.host('${VoiceModelPaths.recognizerDir}/tokens.txt');
+      if (!model.existsSync() || !tokens.existsSync()) {
+        _log('offline: model missing model=${model.path} exists=${model.existsSync()} tokens=${tokens.existsSync()}');
+        return null;
+      }
+      final samples = Float32List(pcm.length ~/ 2);
+      final bytes = ByteData.sublistView(pcm);
+      for (var i = 0; i < samples.length; i++) {
+        samples[i] = bytes.getInt16(i * 2, Endian.little) / 32768.0;
+      }
+      recognizer = sherpa.OfflineRecognizer(
+        sherpa.OfflineRecognizerConfig(
+          model: sherpa.OfflineModelConfig(
+            senseVoice: sherpa.OfflineSenseVoiceModelConfig(
+              model: model.path,
+              language: 'zh',
+              useInverseTextNormalization: true,
+            ),
+            tokens: tokens.path,
+            numThreads: 2,
+          ),
+        ),
+      );
+      final stream = recognizer.createStream();
+      stream.acceptWaveform(samples: samples, sampleRate: 16000);
+      recognizer.decode(stream);
+      final text = recognizer.getResult(stream).text.trim();
+      _log('offline: text=$text');
+      return text.isEmpty ? null : text;
+    } catch (error) {
+      _log('offline failed: $error');
+      return null;
+    } finally {
+      recognizer?.free();
+    }
+  }
+
+  /// The streaming decoder (small, realtime captions). Kept as a fallback for
+  /// hosts whose rootfs has no SenseVoice model.
+  Future<String?> _transcribeStreaming(Uint8List pcm) async {
     StreamingAsr? asr;
     StreamSubscription<StreamingAsrEvent>? sub;
     try {
