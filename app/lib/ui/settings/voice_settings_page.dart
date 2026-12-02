@@ -515,8 +515,6 @@ class VoiceModelCard extends ConsumerWidget {
                   status,
                   key: const ValueKey('voice-model-status'),
                   textAlign: TextAlign.end,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(color: statusColor),
                 ),
               ),
@@ -799,7 +797,9 @@ class _Actions extends StatelessWidget {
             )..layout();
             final width = painter.width;
             painter.dispose();
-            return width + _buttonPadding <= half;
+            // The button's label style adds letter spacing/weight on top of the
+            // theme measurement; keep a margin so a label never clips.
+            return width * 1.2 + _buttonPadding <= half;
           });
       if (fits) {
         return Row(
