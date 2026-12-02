@@ -22,6 +22,7 @@ import '../../state/hosts_state.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/session_attention_state.dart';
 import '../../state/session_deletion_state.dart';
+import '../../state/private_assistant_state.dart';
 import '../../state/sessions_state.dart';
 import '../../state/read_list_identity.dart';
 import '../../state/workspaces_state.dart';
@@ -150,6 +151,10 @@ class SessionsDrawer extends ConsumerWidget {
     final short = MediaQuery.sizeOf(context).height < WindowClass.compactHeight;
     // What WorkspaceSwitcher shows anything for: the host's workspaces, or a
     // read-only list it is keeping on screen meanwhile.
+    final configuredAssistant = ref.watch(privateAssistantProvider).value;
+    final assistantSessionId = configuredAssistant == null
+        ? privateAssistantSessionId
+        : (configuredAssistant.isEmpty ? null : configuredAssistant);
     final switcher =
         ref.watch(workspacesProvider.select((s) => s.ready)) || ref.watch(drawerScopeProvider)?.readOnly == true;
     final top = <Widget>[
@@ -206,14 +211,16 @@ class SessionsDrawer extends ConsumerWidget {
           Future<void>.delayed(AppMotion.slow, onClose);
         },
       ),
-      // 私人助理: the fixed conversation the desktop entry opens, one tap away.
-      PrivateAssistantRow(
-        onTap: () {
-          final known = ref.read(sessionsProvider.notifier).contains(privateAssistantSessionId);
-          ref.read(currentSessionProvider.notifier).select(known ? privateAssistantSessionId : null);
-          onClose();
-        },
-      ),
+      // 私人助理: the configured conversation, one tap away (hidden when cleared).
+      if (assistantSessionId != null)
+        PrivateAssistantRow(
+          sessionId: assistantSessionId,
+          onTap: () {
+            final known = ref.read(sessionsProvider.notifier).contains(assistantSessionId);
+            ref.read(currentSessionProvider.notifier).select(known ? assistantSessionId : null);
+            onClose();
+          },
+        ),
       // The workspace switcher (once the host's workspace list has
       // arrived) and the list's options, then the status filters. With no
       // switcher the options sit beside the search bar instead of alone on an

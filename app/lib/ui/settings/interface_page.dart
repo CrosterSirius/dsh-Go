@@ -26,6 +26,7 @@ import '../shell/quick_panel.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/dsh_web_launcher.dart';
+import 'private_assistant_page.dart';
 import 'quick_panel_items_sheet.dart';
 import 'settings_widgets.dart';
 
@@ -67,6 +68,18 @@ class InterfacePage extends ConsumerWidget {
               segments: [for (final m in AppMode.values) PillSegment(m, appModeShortLabel(l10n, m))],
               selected: startup,
               onChanged: (m) => unawaited(ref.read(appModeProvider.notifier).setStartup(m)),
+            ),
+          ],
+        ),
+        SettingsSection(
+          title: '私人助理',
+          children: [
+            SettingsTile(
+              title: '私人助理会话',
+              subtitle: '抽屉顶部入口打开的会话',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const PrivateAssistantPage()),
+              ),
             ),
           ],
         ),

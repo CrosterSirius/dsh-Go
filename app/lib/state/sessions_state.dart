@@ -14,6 +14,7 @@ import 'hosts_state.dart';
 import '../runtime/local_paths.dart';
 import 'read_list_cache.dart';
 import 'read_list_identity.dart';
+import 'private_assistant_state.dart';
 import 'settings_state.dart';
 import 'workspaces_state.dart';
 
@@ -134,6 +135,9 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
 
   HostRef? _host;
 
+  /// Resolved private-assistant session for the current list (null hides it).
+  String? _assistantId = privateAssistantSessionId;
+
   /// Bumped by every build and refresh: only the newest load may land.
   int _loadSeq = 0;
   int _appliedRefreshSeq = 0;
@@ -186,6 +190,12 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
 
   @override
   Future<List<SessionSummary>> build() async {
+    // A changed private-assistant choice re-derives the list (the fixed session
+    // stays out of it); '' hides the drawer entry and keeps the row.
+    final configured = ref.watch(privateAssistantProvider).value;
+    _assistantId = configured == null
+        ? privateAssistantSessionId
+        : (configured.isEmpty ? null : configured);
     final r = ref;
     _retireArchives();
     ref.listen(activeHostProvider, (previous, next) {
@@ -349,7 +359,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
                     !s.isSubagent &&
                     !_archived.contains(s.sessionId) &&
                     !pendingIds.contains(s.sessionId) &&
-                    s.sessionId != privateAssistantSessionId &&
+                    s.sessionId != _assistantId &&
                     !companion(host, s.sessionId),
               )
               .toList()

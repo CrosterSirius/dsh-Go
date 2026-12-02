@@ -18,24 +18,25 @@ import '../../theme/theme.dart';
 /// that fixed session is the one on screen, and the session itself stays out
 /// of the list below.
 class PrivateAssistantRow extends ConsumerWidget {
-  const PrivateAssistantRow({super.key, required this.onTap});
+  const PrivateAssistantRow({super.key, required this.sessionId, required this.onTap});
 
+  final String sessionId;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selected = ref.watch(currentSessionProvider) == privateAssistantSessionId;
+    final selected = ref.watch(currentSessionProvider) == sessionId;
     // The drawer filters this fixed session out of the state list, so read the
     // controller's full snapshot (watch the state to rebuild on running changes).
     ref.watch(sessionsProvider);
     final summary = ref
         .read(sessionsProvider.notifier)
         .allSessions
-        .where((s) => s.sessionId == privateAssistantSessionId)
+        .where((s) => s.sessionId == sessionId)
         .firstOrNull;
     final running = summary?.running ?? false;
-    final pending = ref.watch(pendingInteractionsProvider)[privateAssistantSessionId];
-    final unread = ref.watch(unreadSessionIdsProvider).contains(privateAssistantSessionId);
+    final pending = ref.watch(pendingInteractionsProvider)[sessionId];
+    final unread = ref.watch(unreadSessionIdsProvider).contains(sessionId);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final shape = Squircle.border(AppShape.md);
