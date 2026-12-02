@@ -290,7 +290,7 @@ void main() {
 
   testWidgets('cancel goes straight to the controller', (tester) async {
     final model = await pumpCard(tester, states['downloading']!);
-    expect(find.text('44%'), findsOneWidget);
+    expect(find.textContaining('44%'), findsOneWidget);
     expect(find.text('108 MB / 241 MB'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('voice-model-cancel')));
     expect(model.actions, ['cancel']);

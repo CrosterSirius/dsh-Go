@@ -435,7 +435,7 @@ class VoiceModelCard extends ConsumerWidget {
       FilledButton(
         key: key,
         onPressed: onPressed,
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
       ),
     );
     (String, Widget) secondary(String label, VoidCallback onPressed, {Key? key, bool danger = false}) => (
@@ -444,7 +444,7 @@ class VoiceModelCard extends ConsumerWidget {
         key: key,
         onPressed: onPressed,
         style: danger ? OutlinedButton.styleFrom(foregroundColor: colors.danger) : null,
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
       ),
     );
 
