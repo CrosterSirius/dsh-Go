@@ -6,6 +6,7 @@ import 'package:dsh_client/dsh_client.dart';
 import '../../l10n/l10n.dart';
 import '../link_status.dart';
 import 'local_forward.dart';
+import 'link_keep_alive.dart';
 import 'phone_gateway_forward.dart';
 import 'remote_bootstrap.dart';
 import 'ssh_host_config.dart';
@@ -304,6 +305,7 @@ class SshHostLink implements HostLink {
       }
       _connectingTransport = null;
       _installTransport(transport);
+      unawaited(linkKeepAlive(true));
       // Do not block login on the gateway: a host that is slow to release the
       // port must not delay the conversation. Reconnects retry in the
       // background until the listener is back.
@@ -452,6 +454,7 @@ class SshHostLink implements HostLink {
   }
 
   void _teardownTransport() {
+    unawaited(linkKeepAlive(false));
     _keepAlive?.cancel();
     _keepAlive = null;
     _gatewayForward?.close();

@@ -190,6 +190,12 @@ class MainActivity : FlutterActivity() {
         appChannel!!.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getTimeZoneId" -> result.success(TimeZone.getDefault().id)
+                "linkKeepAlive" -> {
+                    val on = call.arguments as? Boolean ?: true
+                    if (on) io.github.ccch1mneyyy.dsh_app.remote.LinkKeepAliveService.start(this)
+                    else io.github.ccch1mneyyy.dsh_app.remote.LinkKeepAliveService.stop(this)
+                    result.success(null)
+                }
                 "companionAssistantStatus" -> result.success(mapOf(
                     "selected" to CompanionAssistant.selected(this),
                     "sharePage" to CompanionAssistant.sharePage(this),

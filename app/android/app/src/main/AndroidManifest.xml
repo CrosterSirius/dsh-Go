@@ -439,6 +439,11 @@
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"
             android:authorities="${applicationId}.mlkitinitprovider"
             tools:node="remove" />
+        <service
+            android:name=".remote.LinkKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse" />
+
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
