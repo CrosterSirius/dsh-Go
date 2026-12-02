@@ -29983,15 +29983,15 @@ class L10nEn extends L10n {
   String get voiceModelReady => 'Ready';
 
   @override
+  String get voiceModelFailed => 'Download failed';
+
+  @override
   String get voiceModelPrimaryReady => 'Primary model ready';
 
   @override
   String voiceModelPrimaryNotReady(String reason) {
     return 'Primary model not ready · $reason';
   }
-
-  @override
-  String get voiceModelFailed => 'Download failed';
 
   @override
   String voiceModelBytes(String done, String total) {
@@ -30133,7 +30133,8 @@ class L10nEn extends L10n {
   String get voiceprintSensitivity => 'Sensitivity';
 
   @override
-  String get voiceprintSensitivityHint => 'Loose 0.5 / Normal 0.65 / Strict 0.75; the best-matching clip decides, stricter keeps others out';
+  String get voiceprintSensitivityHint =>
+      'Loose 0.5 / Normal 0.65 / Strict 0.75; the best-matching clip decides, stricter keeps others out';
 
   @override
   String get voiceprintLoose => 'Loose';

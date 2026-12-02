@@ -51828,6 +51828,12 @@ abstract class L10n {
   /// **'已就绪'**
   String get voiceModelReady;
 
+  /// No description provided for @voiceModelFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载失败'**
+  String get voiceModelFailed;
+
   /// No description provided for @voiceModelPrimaryReady.
   ///
   /// In zh, this message translates to:
@@ -51839,12 +51845,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'主模型未就绪 · {reason}'**
   String voiceModelPrimaryNotReady(String reason);
-
-  /// No description provided for @voiceModelFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载失败'**
-  String get voiceModelFailed;
 
   /// No description provided for @voiceModelBytes.
   ///
@@ -52089,7 +52089,7 @@ abstract class L10n {
   /// No description provided for @voiceprintSensitivityHint.
   ///
   /// In zh, this message translates to:
-  /// **'宽松 0.5 / 普通 0.65 / 严格 0.75；越严格越不容易放行他人'**
+  /// **'宽松 0.5 / 普通 0.65 / 严格 0.75；取最相似的一段，越严格越不容易放行他人'**
   String get voiceprintSensitivityHint;
 
   /// No description provided for @voiceprintLoose.
@@ -52149,7 +52149,7 @@ abstract class L10n {
   /// No description provided for @voiceprintDeleteBody.
   ///
   /// In zh, this message translates to:
-  /// **'删除后不再核对机主声音，三段声纹向量会从本机和 SFTP 备份中移除。'**
+  /// **'删除后不再核对机主声音，四段声纹向量会从本机和 SFTP 备份中移除。'**
   String get voiceprintDeleteBody;
 
   /// No description provided for @voiceprintFooter.
@@ -52203,7 +52203,7 @@ abstract class L10n {
   /// No description provided for @voiceprintEnrollIntro.
   ///
   /// In zh, this message translates to:
-  /// **'分三段录：不戴耳机、戴耳机、蓝牙耳机（可选）；每段 12–15 秒，至少 6 秒。'**
+  /// **'分四段录：不戴耳机、耳机（有线/蓝牙）、远距离（1–2 米）、戴口罩；前两段必录，后两段可以稍后补。每段 12–15 秒，至少 6 秒。'**
   String get voiceprintEnrollIntro;
 
   /// No description provided for @voiceprintPromptPassage.
@@ -52221,7 +52221,7 @@ abstract class L10n {
   /// No description provided for @voiceprintStepHeadphones.
   ///
   /// In zh, this message translates to:
-  /// **'戴耳机'**
+  /// **'耳机（有线/蓝牙）'**
   String get voiceprintStepHeadphones;
 
   /// No description provided for @voiceprintStepDistance.

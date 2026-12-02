@@ -28396,15 +28396,15 @@ class L10nZh extends L10n {
   String get voiceModelReady => '已就绪';
 
   @override
+  String get voiceModelFailed => '下载失败';
+
+  @override
   String get voiceModelPrimaryReady => '主模型已就绪';
 
   @override
   String voiceModelPrimaryNotReady(String reason) {
     return '主模型未就绪 · $reason';
   }
-
-  @override
-  String get voiceModelFailed => '下载失败';
 
   @override
   String voiceModelBytes(String done, String total) {
