@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../state/session_attention_state.dart'
-    show unreadSessionIdsProvider, pendingInteractionsProvider, PendingKind;
+    show unreadSessionIdsProvider, pendingInteractionsProvider;
 import '../../../state/sessions_state.dart'
     show currentSessionProvider, privateAssistantSessionId, sessionsProvider;
 import '../../common/status_dot.dart';
