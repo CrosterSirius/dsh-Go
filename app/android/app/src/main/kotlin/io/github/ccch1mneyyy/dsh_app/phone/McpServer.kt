@@ -75,6 +75,19 @@ class McpServer(
         is Dispatch.RunEnd, is Dispatch.Skills -> null
     }
 
+    /**
+     * Runs one tool in this process, without a JSON-RPC line or a socket. The voice panel uses
+     * the same [call] handler as `tools/call`; it does not get a second implementation.
+     */
+    fun directCall(name: String, args: Map<String, Any?>, caller: PhoneCaller? = null): ToolOutput =
+        try {
+            if (name == DiagnosticsTool.NAME && diagnostics != null) diagnostics.invoke(args, caller)
+            else call(name, args, caller)
+        } catch (e: Throwable) {
+            // l10n:keep agent tool error
+            ToolOutput("手机操控出错：${e.javaClass.simpleName}${e.message?.let { "：$it" } ?: ""}", isError = true)
+        }
+
     fun dispatch(line: String): Dispatch {
         if (line.isBlank()) return Dispatch.None
         val msg = try {

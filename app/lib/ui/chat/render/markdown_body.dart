@@ -510,6 +510,8 @@ class MarkdownBody extends StatefulWidget {
   static Widget _buildCode(BuildContext context, String name, String code, bool closed) {
     final info = name.trim();
     final language = info.isEmpty ? null : info.split(RegExp(r'\s+')).first;
+    // 语音学习配方（dsh-recipe）是给本机规则引擎看的，不在聊天里展示。
+    if (language == 'dsh-recipe') return const SizedBox.shrink();
     // A visual reply (dsh-ui): drawn as native cards. The cursor sentinel inside an open fence means it is still
     // streaming; open without it means the reply was cut short.
     if (language == 'dsh-ui') {

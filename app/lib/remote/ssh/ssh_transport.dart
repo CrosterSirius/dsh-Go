@@ -180,6 +180,12 @@ class DartSshTransport implements SshTransport, SshRemoteForwarder, RemoteBootst
     return DartSshTransport.fromClient(client);
   }
 
+  /// Opens an SFTP subsystem on this authenticated connection.
+  ///
+  /// Each call is its own channel; the caller closes it. Used by the voice
+  /// recipe backup, which only needs a few small files.
+  Future<SftpClient> openSftp() => _client.sftp();
+
   /// Parses a PEM private key, mapping failures to a person-readable error.
   static Future<List<SSHKeyPair>> decodePrivateKey(String pem, String? passphrase) async {
     final text = pem.trim();

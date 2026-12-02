@@ -1,0 +1,60 @@
+// The one bridge between the floating panel (owned by the accessibility
+// service) and the Flutter engine (owned by the app). Both live in the same
+// process, but the panel can appear while the app is in the background, so it
+// must not assume an Activity is attached.
+
+package io.github.ccch1mneyyy.dsh_app.phone.a11y
+
+import android.os.Handler
+import android.os.Looper
+import io.flutter.plugin.common.MethodChannel
+
+internal object YoyoVoiceChannel {
+    private val main = Handler(Looper.getMainLooper())
+    private var channel: MethodChannel? = null
+    private var panel: YoyoSessionOverlay? = null
+
+    fun attach(methodChannel: MethodChannel) {
+        channel = methodChannel
+    }
+
+    fun detach() {
+        channel = null
+    }
+
+    fun attachPanel(overlay: YoyoSessionOverlay) {
+        panel = overlay
+    }
+
+    fun detachPanel(overlay: YoyoSessionOverlay) {
+        if (panel === overlay) panel = null
+    }
+
+    fun update(status: String, detail: String, phase: String) {
+        main.post { panel?.setStatus(status, detail, phase) }
+    }
+
+    fun deliverClip(session: Int, wav: ByteArray) {
+        val methodChannel = channel
+        if (methodChannel == null) {
+            main.post { panel?.setStatus("DSH 未就绪", "打开 DSH App 后再唤醒 YOYO。", "error") }
+            YoyoLog.write("S3", "clip dropped: no Flutter channel")
+            return
+        }
+        main.post {
+            methodChannel.invokeMethod("clip", mapOf("session" to session, "wav" to wav), object : MethodChannel.Result {
+                override fun success(result: Any?) {}
+                override fun error(code: String, message: String?, details: Any?) {
+                    YoyoLog.write("S3", "clip delivery failed: $code $message")
+                    panel?.setStatus("发送失败", message ?: "Dart 没有接住录音。", "error")
+                }
+                override fun notImplemented() {}
+            })
+        }
+    }
+
+    fun cancel(session: Int) {
+        val methodChannel = channel ?: return
+        main.post { methodChannel.invokeMethod("cancelled", mapOf("session" to session)) }
+    }
+}

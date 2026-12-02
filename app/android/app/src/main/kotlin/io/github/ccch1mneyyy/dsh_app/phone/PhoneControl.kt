@@ -231,6 +231,19 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     /** Streamable HTTP face of the same server for the app's own reverse tunnel (no socket, no token). */
     private val gateway = PhoneGatewayServer(server, { line -> logger(line) })
 
+    /**
+     * In-process tool dispatch for the YOYO voice panel. It takes the same
+     * [McpServer] path as `tools/call` (no socket, no bridge token). The panel's
+     * learned recipes use semantic names only; the settings page is an alias for
+     * the intent tool so older/simple recipes can say `settings`.
+     */
+    fun voiceTool(name: String, args: Map<String, Any?>): Map<String, Any?> {
+        val actualName = if (name == "settings") PhoneToolCatalog.INTENT else name
+        val actualArgs = if (name == "settings") args + ("kind" to "settings") else args
+        val out = server.directCall(actualName, actualArgs)
+        return mapOf("ok" to !out.isError, "text" to out.text)
+    }
+
     /** Private prepared invocation only; status/cancel/duplicates never take a Task admission. */
     private fun replayWork(call: McpServer.Dispatch.Call): PhoneCallWork {
         fun reply(value: Map<String, Any?>) = PhoneCallWork({ call.run { _, _, _ ->

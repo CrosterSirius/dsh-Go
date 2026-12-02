@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:dsh_client/dsh_client.dart';
 
 import '../../l10n/l10n.dart';
@@ -136,6 +137,14 @@ class SshHostLink implements HostLink {
 
   /// The local forward port (null before the first tunnel).
   int? get localPort => _forwarder?.port;
+
+  /// An SFTP session on the live SSH transport, or null when this link is
+  /// not SSH-backed / not connected. The caller closes it.
+  Future<SftpClient?> openSftp() async {
+    final transport = _transport;
+    if (transport is! DartSshTransport) return null;
+    return transport.openSftp();
+  }
 
   /// Configured working directory with `~` resolved on the remote.
   String? get resolvedWorkingDirectory => RemoteDshBootstrap.absolutePath(_config.workingDirectory, _endpoint?.home);

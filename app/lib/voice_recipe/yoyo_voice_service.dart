@@ -1,0 +1,268 @@
+// YOYO 悬浮面板的 Dart 侧：接住原生录好的 WAV，云端识别，归一化，先查学习
+// 规则再查内置规则；命中就在 App 进程内分发手机工具，未命中就发到固定会话
+// 学习。面板上的状态全部由这里推回原生。
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../speech/deepseek_speech.dart';
+import '../speech/voice_cloud.dart';
+import '../state/connection_state.dart';
+import '../state/voice_settings.dart';
+import 'voice_recipe.dart';
+import 'voice_recipe_backup.dart';
+import 'voice_recipe_builtins.dart';
+import 'voice_recipe_executor.dart';
+import 'voice_recipe_learner.dart';
+import 'voice_recipe_store.dart';
+
+class YoyoVoiceService {
+  YoyoVoiceService(this._ref);
+
+  static const MethodChannel channel = MethodChannel('dsh/yoyo_voice');
+
+  final Ref _ref;
+  final VoiceRecipeExecutor _executor = VoiceRecipeExecutor();
+  final VoiceRecipeLearner _learner = VoiceRecipeLearner();
+
+  bool _started = false;
+  int _run = 0;
+  int _activeSession = 0;
+  Completer<void>? _learnCancel;
+
+  void start() {
+    if (_started) return;
+    _started = true;
+    channel.setMethodCallHandler(_handleCall);
+    // 备份先挂上：等 SSH 连上后自动合并；这里只实例化监听器。
+    _ref.read(voiceRecipeBackupProvider);
+  }
+
+  void dispose() {
+    _run++;
+    _learnCancel?.complete();
+    _learnCancel = null;
+    channel.setMethodCallHandler(null);
+  }
+
+  Future<Object?> _handleCall(MethodCall call) async {
+    switch (call.method) {
+      case 'clip':
+        final args = call.arguments;
+        if (args is! Map) return null;
+        final session = args['session'];
+        final wav = args['wav'];
+        if (session is! int || wav is! Uint8List) return null;
+        unawaited(_onClip(session, wav));
+        return null;
+      case 'cancelled':
+        final args = call.arguments;
+        final session = args is Map ? args['session'] : null;
+        if (session is int && session > 0) _cancel(session);
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  void _cancel(int session) {
+    // 原生每次录音的 session 单调递增；旧 session 的取消不能停掉新一轮。
+    if (session != _activeSession) return;
+    _activeSession = 0;
+    _run++;
+    _learnCancel?.complete();
+    _learnCancel = null;
+    _panel('已停止', detail: '这次语音没有继续。', phase: 'stopped');
+  }
+
+  Future<void> _onClip(int session, Uint8List wav) async {
+    final run = ++_run;
+    _activeSession = session;
+    _learnCancel?.complete();
+    _learnCancel = null;
+    if (wav.length <= 44) {
+      _panel('没有录到声音', detail: '再说一次，或换到安静一点的地方。', phase: 'error');
+      return;
+    }
+    _panel('识别中…', detail: '正在转成文字。', phase: 'recognizing');
+    final String transcript;
+    try {
+      transcript = await _transcribe(wav);
+    } on Object catch (error) {
+      if (run != _run) return;
+      _panel('识别失败', detail: _asrError(error), phase: 'error');
+      return;
+    }
+    if (run != _run) return;
+    final heard = transcript.trim();
+    final text = normalizeVoiceText(heard);
+    if (text.isEmpty) {
+      _panel('没有识别到文字', detail: '再说一次。', phase: 'error');
+      return;
+    }
+    _panel('识别：${_short(heard, 88)}', detail: '正在匹配规则…', phase: 'matching');
+
+    final store = _ref.read(voiceRecipeStoreProvider);
+    final VoiceRecipeBook book;
+    try {
+      book = await store.load();
+    } on Object catch (error) {
+      if (run != _run) return;
+      _panel('读取规则失败', detail: _short(_describe(error), 120), phase: 'error');
+      return;
+    }
+    if (run != _run) return;
+    final stored = book[text];
+    final match = stored != null ? VoiceRecipeMatch(stored, learned: true) : matchBuiltinVoiceRecipe(text);
+
+    if (match != null) {
+      final label = match.learned ? '学习规则' : '内置规则';
+      _panel(
+        '本地执行',
+        detail: '“${_short(heard, 60)}”\n$label：${_callsSummary(match.recipe.calls)}',
+        phase: 'executing',
+      );
+      final result = await _executor.execute(match.recipe.calls);
+      if (run != _run) return;
+      if (result.ok) {
+        _panel('本地执行', detail: _short(result.text, 200), phase: 'done');
+        return;
+      }
+      if (match.learned) {
+        try {
+          await store.removeKey(match.key);
+          _ref.read(voiceRecipeBackupProvider).requestSync();
+        } on Object {
+          // 删除失败也继续降级：这一条这次仍然交给服务器。
+        }
+      }
+      if (run != _run) return;
+      _panel('本地执行失败', detail: '${_short(result.text, 120)}\n已把原文发给服务器。', phase: 'fallback');
+      await _sendToServer(heard, run);
+      return;
+    }
+
+    await _sendToServer(heard, run);
+  }
+
+  Future<void> _sendToServer(String original, int run) async {
+    final connection = _ref.read(activeConnectionProvider).value;
+    if (connection == null) {
+      if (run == _run) _panel('无法发送', detail: '还没有连上主机。', phase: 'error');
+      return;
+    }
+    _panel('已发送', detail: '“${_short(original, 60)}”\n等待会话回复学习配方…', phase: 'sent');
+    final cancel = Completer<void>();
+    _learnCancel = cancel;
+    VoiceRecipeLearnResult result;
+    try {
+      result = await _learner.request(connection.client, original, cancel: cancel);
+    } on Object catch (error) {
+      if (run != _run) return;
+      _panel('已发送', detail: '等回复失败：${_short(_describe(error), 120)}', phase: 'sent');
+      return;
+    } finally {
+      if (identical(_learnCancel, cancel)) _learnCancel = null;
+    }
+    if (run != _run) return;
+    final recipe = result.recipe;
+    if (recipe != null) {
+      try {
+        await _ref.read(voiceRecipeStoreProvider).upsert(recipe);
+        _ref.read(voiceRecipeBackupProvider).requestSync();
+      } on Object catch (error) {
+        if (run != _run) return;
+        _panel('学习未保存', detail: _short(_describe(error), 120), phase: 'error');
+        return;
+      }
+      if (run != _run) return;
+      _panel('已学习', detail: '下次说「${recipe.text}」会在本地执行。', phase: 'learned');
+      return;
+    }
+    _panel('已发送', detail: result.error ?? (result.foundBlock ? '配方无效，没有学习。' : '回复里没有可学习的 dsh-recipe。'), phase: 'sent');
+  }
+
+  Future<String> _transcribe(Uint8List wav) async {
+    final resolver = _ref.read(voiceCloudProvider);
+    final modes = <VoiceMode>[];
+    try {
+      final current = await _ref.read(voiceSettingsProvider.notifier).ready();
+      if (current == VoiceMode.deepseek || current == VoiceMode.auto || current == VoiceMode.cloud) modes.add(current);
+    } on Object {
+      // 设置读取失败时仍尝试默认的云端识别。
+    }
+    for (final mode in [VoiceMode.deepseek, VoiceMode.cloud]) {
+      if (!modes.contains(mode)) modes.add(mode);
+    }
+    Object? last;
+    for (final mode in modes) {
+      VoiceCloud? cloud;
+      try {
+        cloud = await resolver(mode);
+      } on Object catch (error) {
+        last = error;
+        continue;
+      }
+      if (cloud == null) continue;
+      try {
+        final text = await cloud.transcribe(wav);
+        if (text.trim().isNotEmpty) return text;
+        last = const DeepSeekSpeechError(DeepSeekSpeechFailure.rejected);
+      } on Object catch (error) {
+        last = error;
+      }
+    }
+    throw last ?? const DeepSeekSpeechError(DeepSeekSpeechFailure.noCredential);
+  }
+
+  void _panel(String status, {String detail = '', String phase = ''}) {
+    unawaited(
+      channel
+          .invokeMethod<void>('setPanel', {'status': status, 'detail': detail, 'phase': phase})
+          .catchError((Object _) {}),
+    );
+  }
+
+  static String _callsSummary(List<VoiceRecipeCall> calls) => calls
+      .map((call) {
+        final app = call.args['app'] ?? call.args['destination'] ?? call.args['title'] ?? call.args['number'];
+        return app == null ? call.name : '${call.name} $app';
+      })
+      .join('、');
+
+  static String _short(String text, int limit) {
+    final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return flat.length <= limit ? flat : '${flat.substring(0, limit)}…';
+  }
+
+  static String _describe(Object error) =>
+      error.toString().replaceFirst(RegExp(r'^(?:DshRemoteException|Exception):\s*'), '');
+
+  static String _asrError(Object error) {
+    if (error is DeepSeekSpeechError) {
+      return switch (error.failure) {
+        DeepSeekSpeechFailure.noCredential ||
+        DeepSeekSpeechFailure.accountUnusable ||
+        DeepSeekSpeechFailure.signIn => '没有可用的云端识别，请检查账号或「设置 → 语音输入」。',
+        DeepSeekSpeechFailure.unauthorized => '识别服务的凭据被拒绝。',
+        DeepSeekSpeechFailure.insufficientBalance => '账号余额不足，无法识别。',
+        DeepSeekSpeechFailure.rateLimited => '识别太频繁，稍后再试。',
+        DeepSeekSpeechFailure.network || DeepSeekSpeechFailure.busy => '识别服务暂时不可用。',
+        DeepSeekSpeechFailure.rejected => '没有听清，再说一次。',
+        DeepSeekSpeechFailure.tooLarge => '录音太长，识别服务不接受。',
+        DeepSeekSpeechFailure.insecure => '识别地址不是 HTTPS，已拒绝发送。',
+        DeepSeekSpeechFailure.protocol => '识别服务返回了无法理解的内容。',
+      };
+    }
+    return '识别失败：${_short(_describe(error), 120)}';
+  }
+}
+
+final yoyoVoiceServiceProvider = Provider<YoyoVoiceService>((ref) {
+  final service = YoyoVoiceService(ref);
+  ref.onDispose(service.dispose);
+  return service;
+});

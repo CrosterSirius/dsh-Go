@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 CikeSeven
 // SPDX-License-Identifier: MIT
 //
-// S2 spike: a minimal floating panel (TYPE_ACCESSIBILITY_OVERLAY, no Activity, no full-screen
-// voice page) that appears after YOYO is dismissed with BACK. It shows a placeholder whale,
-// a microphone level bar and a close button. The real whale-girl UI and ASR land in S4.
+// S2/S3: the floating panel YOYO leaves behind. It records at most 15 s, stops
+// after a short silence, and hands the WAV to Dart (cloud ASR + local recipes).
+// No Activity, no full-screen voice page: TYPE_ACCESSIBILITY_OVERLAY so it can
+// appear over whatever app YOYO was covering.
 
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
@@ -16,38 +17,40 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.abs
-import kotlin.math.sqrt
+import io.github.ccch1mneyyy.dsh_app.nativemedia.SpeechGate
+import io.github.ccch1mneyyy.dsh_app.nativemedia.TurnPause
+import io.github.ccch1mneyyy.dsh_app.voice.WavRecorder
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private val main = Handler(Looper.getMainLooper())
     private var root: View? = null
     private var wm: WindowManager? = null
     private var status: TextView? = null
+    private var detail: TextView? = null
+    private var stop: TextView? = null
     private var bar: LevelBar? = null
 
-    @Volatile private var micRunning = false
-    private var micThread: Thread? = null
-    private var record: AudioRecord? = null
+    private var recorder: WavRecorder? = null
+    private var gate: SpeechGate? = null
+    private var session = 0
+    private var startedAt = 0L
+    private var speechSeen = false
+    private var lastLevelAt = 0L
+    private val finishing = AtomicBoolean(false)
+    private var terminal = false
 
     fun showFromHit() {
-        show()
-    }
-
-    private fun show() {
         if (root != null) {
-            status?.text = "再次唤醒"
-            startMic()
+            restart()
             return
         }
         val context = service.overlayWindowContext()
@@ -59,7 +62,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
 
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            setGravity(Gravity.CENTER_VERTICAL)
         }
         val whale = TextView(context).apply {
             text = "🐋"
@@ -72,11 +75,11 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             typeface = Typeface.DEFAULT_BOLD
         }
         val close = TextView(context).apply {
-            text = "×"
-            textSize = 20f
+            text = "停止"
+            textSize = 12f
             setTextColor(Color.parseColor("#B8C4D0"))
-            setPadding(dp(12), 0, 0, 0)
-            setOnClickListener { hide() }
+            setPadding(dp(12), dp(4), dp(4), dp(4))
+            setOnClickListener { onStopPressed() }
         }
         header.addView(whale)
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -84,9 +87,19 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
 
         val statusView = TextView(context).apply {
             text = "正在听…"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(6), 0, 0)
+        }
+        val detailView = TextView(context).apply {
+            text = "说完停一下，最多 15 秒。"
             setTextColor(Color.parseColor("#B8C4D0"))
-            textSize = 12f
-            setPadding(0, dp(4), 0, 0)
+            textSize = 11f
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(3), 0, 0)
         }
         val levelBar = LevelBar(context)
 
@@ -94,11 +107,12 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(12))
             background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
+                setCornerRadius(dp(18).toFloat())
                 setColor(Color.parseColor("#E61A222C"))
             }
             addView(header)
             addView(statusView)
+            addView(detailView)
             addView(levelBar, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(6),
@@ -106,7 +120,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         }
 
         val params = WindowManager.LayoutParams(
-            dp(280),
+            dp(300),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -124,121 +138,158 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         root = panel
         wm = manager
         status = statusView
+        detail = detailView
+        stop = close
         bar = levelBar
+        YoyoVoiceChannel.attachPanel(this)
         YoyoLog.write("S2", "overlay shown")
-        startMic()
+        restart()
+    }
+
+    private fun restart() {
+        stopRecording()
+        if (session > 0 && !terminal) YoyoVoiceChannel.cancel(session)
+        terminal = false
+        speechSeen = false
+        lastLevelAt = 0L
+        session = ++nextSession
+        gate = SpeechGate(echoCancelled = false, pause = TurnPause.NORMAL)
+        startedAt = SystemClock.uptimeMillis()
+        finishing.set(false)
+        bar?.level = 0f
+        setStatus("正在听…", "说完停一下，最多 15 秒。", "listening")
+        startRecording()
+    }
+
+    private fun startRecording() {
+        if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED) {
+            terminal = true
+            setStatus("需要麦克风权限", "在 DSH App 里允许录音后再唤醒 YOYO。", "error")
+            YoyoLog.write("MIC", "permission missing")
+            return
+        }
+        val rec = WavRecorder(
+            15,
+            { level -> onLevel(level) },
+            { requestFinish("limit") },
+            { requestError() },
+        )
+        if (!rec.start()) {
+            terminal = true
+            setStatus("麦克风不可用", "没有打开麦克风，稍后再试。", "error")
+            YoyoLog.write("MIC", "start failed")
+            return
+        }
+        recorder = rec
+        YoyoLog.write("MIC", "started session=$session")
+    }
+
+    private fun onLevel(level: Double) {
+        val now = SystemClock.uptimeMillis()
+        val g = gate
+        if (g != null) {
+            val db = if (level <= 0.0) -100.0 else level * 40.0 - 50.0
+            val edge = runCatching { g.consume(db, now) }.getOrDefault(SpeechGate.Edge.NONE)
+            if (edge == SpeechGate.Edge.START) speechSeen = true
+            if (edge == SpeechGate.Edge.END) requestFinish("silence")
+        }
+        if (!speechSeen && now - startedAt >= 3_500L) requestFinish("silence")
+        if (now - lastLevelAt < 50L) return
+        lastLevelAt = now
+        main.post { bar?.level = level.toFloat() }
+    }
+
+    private fun requestFinish(reason: String) {
+        val at = session
+        if (!finishing.compareAndSet(false, true)) return
+        main.post { finishRecording(reason, at) }
+    }
+
+    private fun requestError() {
+        val at = session
+        main.post {
+            if (terminal || at != session) return@post
+            terminal = true
+            finishing.set(true)
+            stopRecording()
+            setStatus("麦克风出错", "没有录到完整声音，再说一次。", "error")
+        }
+    }
+
+    private fun finishRecording(reason: String, at: Int) {
+        if (at != session || terminal) return
+        val rec = recorder
+        recorder = null
+        if (rec == null) return
+        val wav = runCatching { rec.finish() }.getOrNull()
+        bar?.level = 0f
+        YoyoLog.write("MIC", "finished session=$session reason=$reason bytes=${wav?.size ?: 0}")
+        if (wav == null || wav.isEmpty()) {
+            terminal = true
+            setStatus("没有录到声音", "再说一次。", "error")
+            return
+        }
+        if (!speechSeen) {
+            terminal = true
+            setStatus("没有听到说话", "再说一次，或靠近一点。", "error")
+            return
+        }
+        setStatus("识别中…", "正在把这段录音转成文字。", "recognizing")
+        YoyoVoiceChannel.deliverClip(session, wav)
+    }
+
+    private fun onStopPressed() {
+        if (terminal) {
+            hide()
+            return
+        }
+        terminal = true
+        stopRecording()
+        YoyoVoiceChannel.cancel(session)
+        hide()
+    }
+
+    fun setStatus(text: String, detailText: String, phase: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { setStatus(text, detailText, phase) }
+            return
+        }
+        status?.text = text
+        detail?.text = detailText
+        stop?.text = when (phase) {
+            "done", "error", "stopped", "learned", "fallback" -> "关闭"
+            else -> "停止"
+        }
+        if (phase == "error") status?.setTextColor(Color.parseColor("#FF9B9B")) else status?.setTextColor(Color.WHITE)
+        terminal = phase in setOf("done", "error", "stopped", "learned", "fallback")
+    }
+
+    private fun stopRecording() {
+        finishing.set(true)
+        val rec = recorder
+        recorder = null
+        runCatching { rec?.discard() }
+        bar?.level = 0f
     }
 
     private fun hide() {
-        stopMic()
+        stopRecording()
         val panel = root
         val manager = wm
         root = null
         wm = null
         status = null
+        detail = null
+        stop = null
         bar = null
         if (panel != null && manager != null) runCatching { manager.removeView(panel) }
+        YoyoVoiceChannel.detachPanel(this)
         YoyoLog.write("S2", "overlay hidden")
     }
 
     fun destroy() {
         hide()
-    }
-
-    private fun startMic() {
-        if (micRunning) return
-        if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED) {
-            status?.text = "需要麦克风权限"
-            YoyoLog.write("MIC", "permission missing")
-            return
-        }
-        val min = AudioRecord.getMinBufferSize(
-            16000,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-        )
-        if (min <= 0) {
-            status?.text = "麦克风不可用"
-            YoyoLog.write("MIC", "bad min buffer $min")
-            return
-        }
-        val audio = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                16000,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(min, 3200),
-            )
-        }.getOrNull()
-        if (audio == null || audio.state != AudioRecord.STATE_INITIALIZED) {
-            audio?.release()
-            status?.text = "麦克风初始化失败"
-            YoyoLog.write("MIC", "init failed")
-            return
-        }
-        val started = runCatching { audio.startRecording() }.isSuccess &&
-            audio.recordingState == AudioRecord.RECORDSTATE_RECORDING
-        if (!started) {
-            audio.release()
-            status?.text = "麦克风启动失败"
-            YoyoLog.write("MIC", "start failed")
-            return
-        }
-        record = audio
-        micRunning = true
-        status?.text = "正在听…"
-        micThread = Thread({ micLoop(audio) }, "dsh-yoyo-mic").also { it.start() }
-        YoyoLog.write("MIC", "started")
-    }
-
-    private fun micLoop(audio: AudioRecord) {
-        val buffer = ShortArray(1600)
-        var lastLevel = -1f
-        val start = System.currentTimeMillis()
-        while (micRunning && System.currentTimeMillis() - start < 12_000) {
-            val n = runCatching { audio.read(buffer, 0, buffer.size) }.getOrDefault(-1)
-            if (n > 0) {
-                var sum = 0.0
-                for (i in 0 until n) {
-                    val v = buffer[i] / 32768.0
-                    sum += v * v
-                }
-                val rms = sqrt(sum / n).toFloat()
-                val level = (rms * 12f).coerceIn(0f, 1f)
-                if (abs(level - lastLevel) > 0.03f) {
-                    lastLevel = level
-                    main.post {
-                        bar?.level = level
-                        status?.text = "麦克风 ${(level * 100).toInt()}%"
-                    }
-                }
-            } else {
-                Thread.sleep(40)
-            }
-        }
-        if (micRunning) {
-            micRunning = false
-            runCatching { audio.stop() }
-            runCatching { audio.release() }
-            if (record === audio) record = null
-            main.post {
-                bar?.level = 0f
-                status?.text = "麦克风测试完成"
-            }
-            YoyoLog.write("MIC", "12s capture complete")
-        }
-    }
-
-    private fun stopMic() {
-        micRunning = false
-        val thread = micThread
-        micThread = null
-        runCatching { record?.stop() }
-        runCatching { record?.release() }
-        record = null
-        if (thread != null && thread !== Thread.currentThread()) runCatching { thread.join(500) }
     }
 
     private fun dp(value: Int): Int =
@@ -265,5 +316,9 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             canvas.drawRoundRect(0f, 0f, w, h, r, r, bg)
             if (level > 0f) canvas.drawRoundRect(0f, 0f, w * level, h, r, r, fg)
         }
+    }
+
+    companion object {
+        private var nextSession = 0
     }
 }
