@@ -43,7 +43,7 @@ class PrivateAssistantPage extends ConsumerWidget {
           ),
           SettingsSection(
             title: '选择会话',
-            footer: '选中后，抽屉顶部显示这个会话的入口，并把它从会话列表里隐藏。',
+            footer: const Text('选中后，抽屉顶部显示这个会话的入口，并把它从会话列表里隐藏。'),
             children: [
               for (final session in sessions)
                 SettingsTile(
