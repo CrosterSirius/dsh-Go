@@ -108,6 +108,7 @@ class SshHostLink implements HostLink {
   Completer<SshTransport> _ready = Completer<SshTransport>();
   LocalForwarder? _forwarder;
   PhoneGatewayForward? _gatewayForward;
+  PhoneGatewayForward? _engineForward;
   RemoteDshEndpoint? _endpoint;
   DshClient? _client;
   Future<DshClient>? _opening;
@@ -445,6 +446,20 @@ class SshHostLink implements HostLink {
         _gatewayForward?.close();
         _gatewayForward = forward;
         developer.log('phone gateway forward ready (attempt ${attempt + 1})', name: 'dsh.phone-gateway');
+        // The local engine stays private to the phone; exposing it on 8788 lets a
+        // remote operator drive it over the same link (best effort).
+        try {
+          final engine = await PhoneGatewayForward.start(forwarder, port: 8788, localPort: 3080);
+          if (_closed || !identical(_transport, transport)) {
+            engine.close();
+          } else {
+            _engineForward?.close();
+            _engineForward = engine;
+            developer.log('local engine forward ready', name: 'dsh.phone-gateway');
+          }
+        } catch (error) {
+          developer.log('local engine forward unavailable: $error', name: 'dsh.phone-gateway');
+        }
         return;
       } catch (error) {
         developer.log('phone gateway forward attempt ${attempt + 1} failed: $error', name: 'dsh.phone-gateway');
@@ -459,6 +474,8 @@ class SshHostLink implements HostLink {
     _keepAlive = null;
     _gatewayForward?.close();
     _gatewayForward = null;
+    _engineForward?.close();
+    _engineForward = null;
     final transport = _transport;
     _transport = null;
     if (_ready.isCompleted) _ready = Completer<SshTransport>();
