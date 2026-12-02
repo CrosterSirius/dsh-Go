@@ -76,8 +76,9 @@ class PhoneA11yService : AccessibilityService() {
     private var yoyoHitAt = 0L
     private var yoyoBackTries = 0
     private var yoyoPanelShown = false
+    private var yoyoPanelAt = 0L
     private var yoyoHitToken = 0
-    private val yoyoBackIntervalMs = 120L
+    private val yoyoBackIntervalMs = 80L
     private val yoyoBackMaxTries = 10
     private var receiverRegistered = false
     private var overlayContext: Context? = null
@@ -158,13 +159,16 @@ class PhoneA11yService : AccessibilityService() {
 
     /**
      * S2: YOYO's voice overlay appeared. YOYO swallows BACK for roughly the first half second
-     * while its window settles, so one BACK at hit time is lost. Retry every 120 ms (up to
+     * while its window settles, so one BACK at hit time is lost. Retry every 80 ms (up to
      * 1.2 s), checking the window before each attempt and stopping the moment it is gone; then
      * raise the floating microphone panel. If BACK never lands, tap blank space above YOYO's
      * content as the fallback. Never opens a full-screen voice Activity.
      */
     private fun onYoyoVoiceHit() {
         val now = SystemClock.uptimeMillis()
+        // The closing animation of a YOYO we just dismissed can report one more voice window.
+        // Do not let that ghost hit flash the panel / restart the microphone.
+        if (now - yoyoPanelAt < 1500L) return
         if (now - lastYoyoHit < 1200L) return
         lastYoyoHit = now
         yoyoHitAt = now
@@ -206,7 +210,8 @@ class PhoneA11yService : AccessibilityService() {
     private fun yoyoPanel(token: Int, how: String) {
         if (token != yoyoHitToken || yoyoPanelShown) return
         yoyoPanelShown = true
-        YoyoLog.write("S2", "yoyo $how after ${SystemClock.uptimeMillis() - yoyoHitAt}ms")
+        yoyoPanelAt = SystemClock.uptimeMillis()
+        YoyoLog.write("S2", "yoyo $how after ${yoyoPanelAt - yoyoHitAt}ms")
         yoyoOverlay?.showFromHit()
     }
 
