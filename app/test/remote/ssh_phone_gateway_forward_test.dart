@@ -20,7 +20,7 @@ void main() {
 
     await link.open();
 
-    expect(transport.remoteForwards, [('127.0.0.1', 8787)]);
+    expect(transport.remoteForwards, [('127.0.0.1', 8787), ('127.0.0.1', 8788)]);
     expect(transport.lastRemoteForward?.closed, isFalse);
   });
 
@@ -42,6 +42,6 @@ void main() {
     await link.open();
 
     expect(link.status.isConnected, isTrue);
-    expect(transport.remoteForwards, [('127.0.0.1', 8787)]);
+    expect(transport.remoteForwards, [('127.0.0.1', 8787), ('127.0.0.1', 8788)]);
   });
 }
