@@ -840,6 +840,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     /** A local YOYO recipe started or finished; it has no task or capsule of its own. */
     internal fun onVoiceGlowChanged() {
         main.post {
+            if (destroying) return@post
             voiceGlow = PhoneControl.voiceGlow
             if (voiceGlow && pill == null && !beam.attached) {
                 // The beam owns a window of its own. Attach it without a capsule:
