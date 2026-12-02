@@ -8,6 +8,7 @@
 // the UI isolate for these small frames.
 
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
