@@ -13,6 +13,7 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoVoiceChannel
 import java.util.concurrent.Executors
 
@@ -39,6 +40,10 @@ class YoyoVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "log" -> {
+                YoyoLog.write("S3", call.arguments as? String ?: "")
+                result.success(null)
+            }
             "setPanel" -> {
                 val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
                 YoyoVoiceChannel.update(

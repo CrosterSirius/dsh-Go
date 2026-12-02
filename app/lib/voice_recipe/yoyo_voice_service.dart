@@ -155,6 +155,7 @@ class YoyoVoiceService {
   }
 
   Future<void> _onClip(int session, Uint8List wav) async {
+    _log('clip session=$session bytes=${wav.length}');
     final run = ++_run;
     _activeSession = session;
     _learnCancel?.complete();
@@ -325,12 +326,14 @@ class YoyoVoiceService {
   /// installed or the decoder fails; the caller then asks the person to retry.
   Future<String?> _transcribeLocal(Uint8List wav) async {
     final pcm = wavPcm(wav);
+    _log('local: wav=${wav.length} pcm=${pcm?.length ?? -1}');
     if (pcm == null || pcm.isEmpty) return null;
     StreamingAsr? asr;
     StreamSubscription<StreamingAsrEvent>? sub;
     try {
       final store = await _ref.read(streamingAsrModelStoreProvider.future);
       final model = await store.installed();
+      _log('local: model=${model == null ? 'null' : model.manifest.name}');
       if (model == null) return null;
       asr = StreamingAsr();
       final finals = <String>[];
@@ -338,6 +341,7 @@ class YoyoVoiceService {
         if (event is StreamingAsrFinal && event.text.trim().isNotEmpty) finals.add(event.text.trim());
       });
       await asr.start(model);
+      _log('local: decoder started');
       const chunk = 3200; // 100 ms of 16 kHz PCM16.
       for (var at = 0; at < pcm.length; at += chunk) {
         final end = math.min(at + chunk, pcm.length);
@@ -345,13 +349,19 @@ class YoyoVoiceService {
       }
       await asr.stop(finalize: true);
       await Future<void>.delayed(const Duration(milliseconds: 300));
+      _log('local: finals=${finals.length} last=${finals.isEmpty ? '' : finals.last}');
       return finals.isEmpty ? null : finals.last;
-    } catch (_) {
+    } catch (error) {
+      _log('local failed: $error');
       return null;
     } finally {
       await sub?.cancel();
       await asr?.dispose();
     }
+  }
+
+  void _log(String message) {
+    unawaited(channel.invokeMethod<void>('log', message).then((_) {}, onError: (Object _) {}));
   }
 
   void _panel(String status, {String detail = '', String phase = ''}) {
