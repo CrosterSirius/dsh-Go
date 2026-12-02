@@ -28525,6 +28525,133 @@ class L10nZh extends L10n {
   String get voiceCloudModelHelper => '例如 whisper-1、FunAudioLLM/SenseVoiceSmall';
 
   @override
+  String get voiceprintTitle => '声纹';
+
+  @override
+  String get voiceprintEnabled => '启用声纹校验';
+
+  @override
+  String get voiceprintEnabledHint => '指令前核对是否机主；关闭后不再过滤';
+
+  @override
+  String get voiceprintSensitivity => '灵敏度';
+
+  @override
+  String get voiceprintSensitivityHint => '宽松 0.5 / 普通 0.65 / 严格 0.75；越严格越不容易放行他人';
+
+  @override
+  String get voiceprintLoose => '宽松';
+
+  @override
+  String get voiceprintNormal => '普通';
+
+  @override
+  String get voiceprintStrict => '严格';
+
+  @override
+  String get voiceprintEnrolled => '已录入';
+
+  @override
+  String get voiceprintNotEnrolled => '未录入';
+
+  @override
+  String get voiceprintEnroll => '录入我声音';
+
+  @override
+  String get voiceprintReenroll => '重新录入';
+
+  @override
+  String get voiceprintDelete => '删除声纹';
+
+  @override
+  String get voiceprintDeleteTitle => '删除声纹？';
+
+  @override
+  String get voiceprintDeleteBody => '删除后不再核对机主声音，三段声纹向量会从本机和 SFTP 备份中移除。';
+
+  @override
+  String get voiceprintFooter => '声纹只用于 YOYO 语音指令，不改变唤醒；只存向量，不存录音。';
+
+  @override
+  String get voiceprintModel => '声纹模型';
+
+  @override
+  String get voiceprintModelHint => '首次使用需下载约 68 MB（失败时用 CAM++ 兜底）；只处理本机声纹。';
+
+  @override
+  String get voiceprintModelDownload => '下载';
+
+  @override
+  String voiceprintModelDownloading(int percent) {
+    return '正在下载声纹模型 $percent%';
+  }
+
+  @override
+  String get voiceprintModelReady => '已就绪';
+
+  @override
+  String get voiceprintModelFailed => '下载失败';
+
+  @override
+  String get voiceprintEnrollTitle => '录入声纹';
+
+  @override
+  String get voiceprintEnrollIntro => '分三段录：不戴耳机、戴耳机、蓝牙耳机（可选）；每段 12–15 秒，至少 6 秒。';
+
+  @override
+  String get voiceprintPromptPassage => '请朗读：你好悠悠，我是机主。帮我打开微信，看看今天的消息，再导航去公司。今天天气不错，适合出门走走。';
+
+  @override
+  String get voiceprintStepNoHeadphones => '不戴耳机';
+
+  @override
+  String get voiceprintStepHeadphones => '戴耳机';
+
+  @override
+  String get voiceprintStart => '开始录音';
+
+  @override
+  String get voiceprintStop => '停止录音';
+
+  @override
+  String voiceprintRecording(int seconds) {
+    return '正在录音… $seconds 秒';
+  }
+
+  @override
+  String get voiceprintTooShort => '太短了，请至少录 6 秒（建议 12–15 秒）。';
+
+  @override
+  String get voiceprintRecordingFailed => '录音失败，请重试。';
+
+  @override
+  String get voiceprintEmbedding => '正在计算声纹…';
+
+  @override
+  String get voiceprintSaved => '声纹已保存';
+
+  @override
+  String get voiceprintNeedPermission => '需要麦克风权限';
+
+  @override
+  String get voiceprintSampleMissing => '这一段还没录';
+
+  @override
+  String get voiceprintEnrollCancel => '取消';
+
+  @override
+  String get voiceprintStepBluetooth => '蓝牙耳机';
+
+  @override
+  String get voiceprintOptional => '可选';
+
+  @override
+  String get voiceprintSkipBluetooth => '跳过蓝牙耳机，保存';
+
+  @override
+  String get voiceprintLowSnr => '环境太吵，换安静一点的地方重录。';
+
+  @override
   String get voiceScribeReadFailed => '没能读取语音设置，请重试。';
 
   @override
@@ -29867,128 +29994,4 @@ class L10nZh extends L10n {
 
   @override
   String get workspaceRecoveryFailed => '操作未完成，请查看本机引擎状态和日志。已切换的模式可在本页确认。';
-
-  @override
-  String get voiceprintTitle => '声纹';
-
-  @override
-  String get voiceprintEnabled => '启用声纹校验';
-
-  @override
-  String get voiceprintEnabledHint => '指令前核对是否机主；关闭后不再过滤';
-
-  @override
-  String get voiceprintSensitivity => '灵敏度';
-
-  @override
-  String get voiceprintSensitivityHint => '宽松 0.5 / 普通 0.65 / 严格 0.75；越严格越不容易放行他人';
-
-  @override
-  String get voiceprintLoose => '宽松';
-
-  @override
-  String get voiceprintNormal => '普通';
-
-  @override
-  String get voiceprintStrict => '严格';
-
-  @override
-  String get voiceprintEnrolled => '已录入';
-
-  @override
-  String get voiceprintNotEnrolled => '未录入';
-
-  @override
-  String get voiceprintEnroll => '录入我声音';
-
-  @override
-  String get voiceprintReenroll => '重新录入';
-
-  @override
-  String get voiceprintDelete => '删除声纹';
-
-  @override
-  String get voiceprintDeleteTitle => '删除声纹？';
-
-  @override
-  String get voiceprintDeleteBody => '删除后不再核对机主声音，三段声纹向量会从本机和 SFTP 备份中移除。';
-
-  @override
-  String get voiceprintFooter => '声纹只用于 YOYO 语音指令，不改变唤醒；只存向量，不存录音。';
-
-  @override
-  String get voiceprintModel => '声纹模型';
-
-  @override
-  String get voiceprintModelHint => '首次使用需下载约 68 MB（失败时用 CAM++ 兜底）；只处理本机声纹。';
-
-  @override
-  String get voiceprintModelDownload => '下载';
-
-  @override
-  String voiceprintModelDownloading(int percent) {
-    return '正在下载声纹模型 $percent%';
-  }
-
-  @override
-  String get voiceprintModelReady => '已就绪';
-
-  @override
-  String get voiceprintModelFailed => '下载失败';
-
-  @override
-  String get voiceprintEnrollTitle => '录入声纹';
-
-  @override
-  String get voiceprintEnrollIntro => '分三段录：不戴耳机、戴耳机、蓝牙耳机（可选）；每段 12–15 秒，至少 6 秒。';
-
-  @override
-  String get voiceprintStepNoHeadphones => '不戴耳机';
-
-  @override
-  String get voiceprintStepHeadphones => '戴耳机';
-
-  @override
-  String get voiceprintStart => '开始录音';
-
-  @override
-  String get voiceprintStop => '停止录音';
-
-  @override
-  String voiceprintRecording(int seconds) {
-    return '正在录音… $seconds 秒';
-  }
-
-  @override
-  String get voiceprintTooShort => '太短了，请至少录 6 秒（建议 12–15 秒）。';
-
-  @override
-  String get voiceprintRecordingFailed => '录音失败，请重试。';
-
-  @override
-  String get voiceprintEmbedding => '正在计算声纹…';
-
-  @override
-  String get voiceprintSaved => '声纹已保存';
-
-  @override
-  String get voiceprintNeedPermission => '需要麦克风权限';
-
-  @override
-  String get voiceprintSampleMissing => '这一段还没录';
-
-  @override
-  String get voiceprintEnrollCancel => '取消';
-
-  @override
-  String get voiceprintStepBluetooth => '蓝牙耳机';
-
-  @override
-  String get voiceprintOptional => '可选';
-
-  @override
-  String get voiceprintSkipBluetooth => '跳过蓝牙耳机，保存';
-
-  @override
-  String get voiceprintLowSnr => '环境太吵，换安静一点的地方重录。';
 }
