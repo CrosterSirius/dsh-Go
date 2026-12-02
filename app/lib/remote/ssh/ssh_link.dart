@@ -424,9 +424,13 @@ class SshHostLink implements HostLink {
   /// A host that refuses the port, or a transport without the capability,
   /// still connects; only the gateway stays private to the phone.
   Future<void> _openGatewayForward(SshTransport transport) async {
-    if (transport is! SshRemoteForwarder) return;
+    if (transport case final SshRemoteForwarder forwarder) {
+      // Fall through: the transport can ask the host for a reverse forward.
+    } else {
+      return;
+    }
     try {
-      final forward = await PhoneGatewayForward.start(transport);
+      final forward = await PhoneGatewayForward.start(forwarder);
       if (_closed || !identical(_transport, transport)) {
         forward.close();
         return;
