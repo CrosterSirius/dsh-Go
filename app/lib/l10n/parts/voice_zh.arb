@@ -171,6 +171,7 @@
   "voiceprintModelFailed": "下载失败",
   "voiceprintEnrollTitle": "录入声纹",
   "voiceprintEnrollIntro": "分两段录：先不戴耳机，再戴耳机；每段保持 8–10 秒。",
+  "voiceprintPromptPassage": "请朗读：你好悠悠，我是机主。帮我打开微信，看看今天的消息，再导航去公司。今天天气不错，适合出门走走。",
   "voiceprintStepNoHeadphones": "不戴耳机",
   "voiceprintStepHeadphones": "戴耳机",
   "voiceprintStart": "开始录音",

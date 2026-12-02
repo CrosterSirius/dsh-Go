@@ -52,6 +52,17 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
       title: l10n.voiceprintEnrollTitle,
       children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), child: Text(l10n.voiceprintEnrollIntro)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(l10n.voiceprintPromptPassage),
+          ),
+        ),
         SettingsSection(
           children: [
             if (_step == 1 && _speaker != null)

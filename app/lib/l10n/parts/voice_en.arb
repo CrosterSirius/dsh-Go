@@ -105,6 +105,7 @@
   "voiceprintModelFailed": "Download failed",
   "voiceprintEnrollTitle": "Enrol voiceprint",
   "voiceprintEnrollIntro": "Two clips: first without headphones, then with headphones; 8–10 seconds each.",
+  "voiceprintPromptPassage": "Read aloud: Hello Yoyo, this is the owner. Open WeChat, check today's messages, then navigate to the office. The weather is nice today.",
   "voiceprintStepNoHeadphones": "Without headphones",
   "voiceprintStepHeadphones": "With headphones",
   "voiceprintStart": "Start recording",
