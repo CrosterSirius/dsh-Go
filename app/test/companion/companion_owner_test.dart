@@ -176,6 +176,7 @@ class _Chat extends ChatController {
     String? originalRequestId,
     Future<bool> Function(String requestId)? beforeDeliver,
     bool Function()? deliveryAllowed,
+    bool freshRequestId = false,
   }) async {
     sent.add(text);
     return true;
