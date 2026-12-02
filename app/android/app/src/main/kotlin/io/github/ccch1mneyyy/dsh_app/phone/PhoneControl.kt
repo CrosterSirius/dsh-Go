@@ -362,6 +362,9 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         PhoneRegistry.promptGate = prompts
         PhoneRegistry.controlListener = this
         PhoneRegistry.unlocks = { policies().unlocks }
+        // The HTTP face lives as long as the app process: background voice control must find
+        // it even when the local engine (and thus the guest bridge) is stopped.
+        gateway.start()
         // Never enter registry from a BackgroundControl callback's ownership monitor.
         background.onStatusChanged = { ticker.execute { sessions.backgroundCapacityChanged() } }
         background.onPreviewChanged = { main.post { preview.refresh() } }
@@ -542,7 +545,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         selfCheck.stop()
         background.sealTask()
         if (stopTransport) {
-            gateway.stop()
+            // Keep the HTTP gateway listening: it is independent of the local engine.
             bridge.stop()
         }
         sessions.retire()
