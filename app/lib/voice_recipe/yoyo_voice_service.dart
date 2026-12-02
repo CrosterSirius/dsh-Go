@@ -10,7 +10,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../speech/deepseek_speech.dart';
+import '../speech/voice_cloud.dart';
 import '../state/streaming_asr_model_state.dart';
+import '../state/voice_settings.dart';
 import '../state/connection_state.dart';
 import 'voice_recipe.dart';
 import 'voice_recipe_backup.dart';
@@ -187,11 +189,44 @@ class YoyoVoiceService {
   }
 
   Future<String> _transcribe(Uint8List wav) async {
-    // 识别只在 App 内用已下载的 sherpa 模型完成：不依赖本机引擎、不切主机、离线可用。
-    // 识别不出来的情况交给用户重试，不退回云端识别；云端只负责“指令匹配不上时执行”。
+    // 先本地：App 内已下载的 sherpa 模型，不依赖本机引擎、不切主机、离线可用。
     final local = await _transcribeLocal(wav);
     if (local != null && local.trim().isNotEmpty) return local;
-    throw StateError('本地语音模型未就绪或没有听清，请先在设置 → 语音里确认模型已下载，然后再试一次。');
+    // 本地听不出来时才用云端识别；识别出的文字仍走本地规则，匹配不上才交给服务器执行。
+    return _transcribeCloud(wav);
+  }
+
+  Future<String> _transcribeCloud(Uint8List wav) async {
+    final resolver = _ref.read(voiceCloudProvider);
+    final modes = <VoiceMode>[];
+    try {
+      final current = await _ref.read(voiceSettingsProvider.notifier).ready();
+      if (current == VoiceMode.deepseek || current == VoiceMode.auto || current == VoiceMode.cloud) modes.add(current);
+    } on Object {
+      // 设置读取失败时仍尝试默认的云端识别。
+    }
+    for (final mode in [VoiceMode.deepseek, VoiceMode.cloud]) {
+      if (!modes.contains(mode)) modes.add(mode);
+    }
+    Object? last;
+    for (final mode in modes) {
+      VoiceCloud? cloud;
+      try {
+        cloud = await resolver(mode);
+      } on Object catch (error) {
+        last = error;
+        continue;
+      }
+      if (cloud == null) continue;
+      try {
+        final text = await cloud.transcribe(wav);
+        if (text.trim().isNotEmpty) return text;
+        last = const DeepSeekSpeechError(DeepSeekSpeechFailure.rejected);
+      } on Object catch (error) {
+        last = error;
+      }
+    }
+    throw last ?? const DeepSeekSpeechError(DeepSeekSpeechFailure.noCredential);
   }
 
   /// The downloaded SenseVoice model, run in this process. Null when it is not
