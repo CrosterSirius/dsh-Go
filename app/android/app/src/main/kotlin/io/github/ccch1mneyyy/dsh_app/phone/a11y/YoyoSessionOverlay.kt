@@ -176,7 +176,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             return
         }
         recorder = rec
-        YoyoLog.write("MIC", "started session=$session")
+        YoyoLog.write("MIC", "started session=$session rate=${rec.sampleRate}")
         // The PCM frames are now flowing; Dart's Silero VAD decides when speech ends.
         YoyoVoiceChannel.started(session)
     }

@@ -325,9 +325,11 @@ class YoyoVoiceService {
   /// The downloaded SenseVoice model, run in this process. Null when it is not
   /// installed or the decoder fails; the caller then asks the person to retry.
   Future<String?> _transcribeLocal(Uint8List wav) async {
-    final pcm = wavPcm(wav);
-    _log('local: wav=${wav.length} pcm=${pcm?.length ?? -1}');
+    final rate = wavSampleRate(wav);
+    var pcm = wavPcm(wav);
+    _log('local: wav=${wav.length} rate=${rate ?? -1} pcm=${pcm?.length ?? -1}');
     if (pcm == null || pcm.isEmpty) return null;
+    if (rate != null) pcm = resample16k(pcm, rate);
     StreamingAsr? asr;
     StreamSubscription<StreamingAsrEvent>? sub;
     try {

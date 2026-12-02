@@ -41,6 +41,9 @@ class WavRecorder(
     /** The capture's audio session (AudioManager's recording configurations name it); 0 when not recording. */
     val sessionId: Int get() = record?.audioSessionId ?: 0
 
+    /** The rate the microphone actually opened at (16 kHz when it accepted it). */
+    val sampleRate: Int get() = rate
+
     /** Opens the microphone and starts capturing; false when it cannot be opened. */
     @SuppressLint("MissingPermission") // VoicePlugin checks RECORD_AUDIO first.
     fun start(): Boolean {

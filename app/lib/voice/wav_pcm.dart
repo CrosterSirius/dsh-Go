@@ -24,6 +24,37 @@ Uint8List? wavPcm(Uint8List bytes) {
   return null;
 }
 
+/// The `fmt ` chunk's sample rate, or null when the file is not a WAV.
+int? wavSampleRate(Uint8List bytes) {
+  if (bytes.length < 44) return null;
+  final view = ByteData.sublistView(bytes);
+  var at = 12;
+  while (at + 8 <= bytes.length) {
+    final id = String.fromCharCodes(bytes.sublist(at, at + 4));
+    final size = view.getUint32(at + 4, Endian.little);
+    final start = at + 8;
+    if (id == 'fmt ' && start + 8 <= bytes.length) return view.getUint32(start + 4, Endian.little);
+    at = start + size + (size.isOdd ? 1 : 0);
+  }
+  return null;
+}
+
+/// Linear resample of mono PCM16 from [from] Hz to 16 kHz.
+Uint8List resample16k(Uint8List pcm, int from) {
+  if (from == 16000 || pcm.length < 4) return pcm;
+  final input = pcm.buffer.asInt16List(pcm.offsetInBytes, pcm.length ~/ 2);
+  final count = (input.length * 16000 / from).round();
+  final out = Int16List(count);
+  for (var i = 0; i < count; i++) {
+    final pos = i * from / 16000;
+    final index = pos.floor();
+    final next = index + 1 < input.length ? index + 1 : index;
+    final frac = pos - index;
+    out[i] = (input[index] * (1 - frac) + input[next] * frac).round();
+  }
+  return out.buffer.asUint8List();
+}
+
 /// Returns the data chunk only when the format is exactly 16 kHz mono PCM16.
 Uint8List? wavPcm16kMono(Uint8List bytes) {
   final pcm = wavPcm(bytes);
