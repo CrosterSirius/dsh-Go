@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,6 +21,7 @@ import 'state/app_info.dart';
 import 'state/appearance_state.dart';
 import 'state/locale_state.dart';
 import 'state/notify_state.dart' show notifyChannelProvider;
+import 'state/sessions_state.dart' show sessionsProvider;
 import 'state/star_prompt.dart' show starPromptGateProvider, starPromptProvider;
 import 'state/tile_style_state.dart';
 import 'ui/chat/dsh_ui/dsh_ui_model.dart' show DshUiAppAccent;
@@ -79,6 +81,17 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // 彩光跟这一轮对话同寿：Dart 知道会话是否还在运行，原生只负责画。
+    ref.listenManual<bool>(
+      sessionsProvider.select((s) => s.value?.any((x) => x.running) ?? false),
+      (previous, next) {
+        if (previous == next) return;
+        const MethodChannel('dsh/app')
+            .invokeMethod<void>('controlTurnActive', next)
+            .then((_) {}, onError: (Object _) {});
+      },
+      fireImmediately: true,
+    );
     // Start loading the stored tile style now, so 全部功能 opens in it rather
     // than flashing the default first.
     ref.read(tileStyleProvider);

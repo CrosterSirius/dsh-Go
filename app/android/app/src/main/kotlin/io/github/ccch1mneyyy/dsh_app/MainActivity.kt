@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app
 
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -190,6 +191,10 @@ class MainActivity : FlutterActivity() {
         appChannel!!.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getTimeZoneId" -> result.success(TimeZone.getDefault().id)
+                "controlTurnActive" -> {
+                    PhoneControl.get(this).controlTurnActiveChanged(call.arguments as? Boolean ?: false)
+                    result.success(null)
+                }
                 "linkKeepAlive" -> {
                     val on = call.arguments as? Boolean ?: true
                     if (on) io.github.ccch1mneyyy.dsh_app.remote.LinkKeepAliveService.start(this)

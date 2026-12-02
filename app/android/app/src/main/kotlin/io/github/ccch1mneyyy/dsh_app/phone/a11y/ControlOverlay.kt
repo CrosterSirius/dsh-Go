@@ -91,6 +91,10 @@ import java.util.concurrent.TimeUnit
  * the confirm card, and keeps 停止 one step away in every form.
  */
 internal class ControlOverlay(private val service: AccessibilityService) : UserGate, PhonePromptPresenter {
+    init {
+        active = this
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val wm = service.getSystemService(WindowManager::class.java)
 
@@ -263,7 +267,6 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
                 paused = false
                 line = null
                 steps.clear()
-                main.removeCallbacks(beamDim)
                 beam.set(on = false, paused = true)
                 removePill(animated = true, preservePrompts = true)
             } else {
@@ -271,7 +274,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
                 line = l
                 steps.add(l)
                 showPill()
-                flashBeam()
+                refreshBeam()
             }
         }
     }
@@ -553,6 +556,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     fun destroy() {
         destroying = true
+        if (active === this) active = null
         sharedPrompt?.ticket?.stop()
         pendingConfirm?.resolve(Decision.STOP)
         pendingHandoff?.resolve(HandoffResult.STOP)
@@ -809,18 +813,22 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
      * stroke.
      */
     private fun syncBeam() {
-        // 彩光只由每次操控动作点亮（flashBeam），这里只负责截图/穿透时隐藏，
-        // 避免悬浮条还在时被反复 sync 点亮而常亮。
         beam.setHidden(captureHidden || passThrough)
+        refreshBeam()
     }
 
-    private val beamDim = Runnable { beam.set(on = false, paused = true) }
+    /**
+     * 老板定的语义：彩光 = 这一轮任务还在进行。第一次操控亮起，一直亮到本轮对话结束
+     * （Dart 侧收到会话 running=false）才灭；中途的思考/换步不能灭，否则老板会以为做完了。
+     */
+    internal fun refreshBeam() {
+        val on = edgeGlow && statusText != null && PhoneControl.turnActive &&
+            !captureHidden && !passThrough && !stoppedNote && !destroying
+        beam.set(on = on, paused = paused)
+    }
 
-    private fun flashBeam() {
-        if (!edgeGlow) return
-        beam.set(on = true, paused = paused)
-        main.removeCallbacks(beamDim)
-        main.postDelayed(beamDim, 1500)
+    internal fun onTurnActiveChanged() {
+        main.post { refreshBeam() }
     }
 
     /** 「已解除限制」 in bold over what is lifted (「系统设置、密码和验证码」), a size smaller. */
@@ -2034,6 +2042,9 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     private fun dp(v: Int) = service.dp(v)
 
     companion object {
+        /** The overlay the accessibility service currently shows, for turn-lifecycle nudges. */
+        @Volatile var active: ControlOverlay? = null
+
         private const val TAG = "DshA11y"
         private const val ARM_MS = 600L
 
