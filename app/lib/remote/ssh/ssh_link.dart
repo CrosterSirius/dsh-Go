@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:dsh_client/dsh_client.dart';
 
 import '../../l10n/l10n.dart';
 import '../link_status.dart';
 import 'local_forward.dart';
+import 'phone_gateway_forward.dart';
 import 'remote_bootstrap.dart';
 import 'ssh_host_config.dart';
 import 'ssh_transport.dart';
@@ -104,6 +106,7 @@ class SshHostLink implements HostLink {
   SshTransport? _connectingTransport;
   Completer<SshTransport> _ready = Completer<SshTransport>();
   LocalForwarder? _forwarder;
+  PhoneGatewayForward? _gatewayForward;
   RemoteDshEndpoint? _endpoint;
   DshClient? _client;
   Future<DshClient>? _opening;
@@ -301,6 +304,7 @@ class SshHostLink implements HostLink {
       }
       _connectingTransport = null;
       _installTransport(transport);
+      await _openGatewayForward(transport);
 
       at(HostLinkStep.login);
       final client = await _ensureClient(endpoint, previous);
@@ -415,9 +419,30 @@ class SshHostLink implements HostLink {
     );
   }
 
+  /// Republish the phone gateway on the host's loopback (best effort).
+  ///
+  /// A host that refuses the port, or a transport without the capability,
+  /// still connects; only the gateway stays private to the phone.
+  Future<void> _openGatewayForward(SshTransport transport) async {
+    if (transport is! SshRemoteForwarder) return;
+    try {
+      final forward = await PhoneGatewayForward.start(transport);
+      if (_closed || !identical(_transport, transport)) {
+        forward.close();
+        return;
+      }
+      _gatewayForward?.close();
+      _gatewayForward = forward;
+    } catch (error) {
+      developer.log('phone gateway forward unavailable: $error', name: 'dsh.phone-gateway');
+    }
+  }
+
   void _teardownTransport() {
     _keepAlive?.cancel();
     _keepAlive = null;
+    _gatewayForward?.close();
+    _gatewayForward = null;
     final transport = _transport;
     _transport = null;
     if (_ready.isCompleted) _ready = Completer<SshTransport>();

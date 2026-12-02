@@ -20,6 +20,24 @@ abstract class TunnelChannel {
   void destroy();
 }
 
+/// A port the SSH server listens on and hands back to this client.
+abstract class RemoteForward {
+  /// Channels the server accepted on the forwarded port.
+  Stream<TunnelChannel> get channels;
+
+  /// Stops the server from listening; accepted channels end with it.
+  void close();
+}
+
+/// Transports that can ask the server side for a reverse forward.
+abstract interface class SshRemoteForwarder {
+  /// Asks the server to listen on its own [host]:[port].
+  ///
+  /// Throws [TunnelRefused] when the server declines (for example because
+  /// something else already holds the port).
+  Future<RemoteForward> forwardRemote(String host, int port);
+}
+
 /// A reachable SSH server refused the destination TCP connection.
 class TunnelRefused implements Exception {
   const TunnelRefused([this.cause]);
@@ -99,7 +117,7 @@ abstract class SshTransport implements RemoteShell {
 typedef SshTransportFactory = Future<SshTransport> Function(SshConnectParams params, HostKeyCheck verifyHostKey);
 
 /// dartssh2-backed transport.
-class DartSshTransport implements SshTransport, RemoteBootstrapShell {
+class DartSshTransport implements SshTransport, SshRemoteForwarder, RemoteBootstrapShell {
   /// Takes ownership of an authenticated client, including closing it.
   DartSshTransport.fromClient(this._client);
 
@@ -437,6 +455,14 @@ class DartSshTransport implements SshTransport, RemoteBootstrapShell {
   }
 
   @override
+  Future<RemoteForward> forwardRemote(String host, int port) async {
+    final forward = await _client.forwardRemote(host: host, port: port);
+    // null is the server's RequestFailure: the bind was declined.
+    if (forward == null) throw const TunnelRefused();
+    return _ServerRemoteForward(_client, forward);
+  }
+
+  @override
   Future<void> ping({Duration timeout = const Duration(seconds: 10)}) => _client.ping().timeout(timeout);
 
   @override
@@ -462,6 +488,26 @@ class _ForwardChannel implements TunnelChannel {
 
   @override
   void destroy() => _channel.destroy();
+}
+
+/// The server-side listener behind [RemoteForward].
+class _ServerRemoteForward implements RemoteForward {
+  _ServerRemoteForward(this._client, SSHRemoteForward forward)
+    : _forward = forward,
+      channels = forward.connections.map<TunnelChannel>((channel) => _ForwardChannel(channel));
+
+  final SSHClient _client;
+  final SSHRemoteForward _forward;
+
+  @override
+  final Stream<TunnelChannel> channels;
+
+  @override
+  void close() {
+    // A dead client already dropped its listeners; asking it to cancel would
+    // only turn into an unhandled Future error.
+    unawaited(_client.cancelForwardRemote(_forward).catchError((Object _) => false));
+  }
 }
 
 // The frame recognizer keeps only a bounded suffix between chunks; collecting

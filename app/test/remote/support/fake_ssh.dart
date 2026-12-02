@@ -79,7 +79,7 @@ class FakeChannel implements TunnelChannel {
   }
 }
 
-class FakeTransport implements SshTransport {
+class FakeTransport implements SshTransport, SshRemoteForwarder {
   FakeTransport(this.remote, {this.pingOk = true});
 
   final FakeRemote remote;
@@ -121,6 +121,36 @@ class FakeTransport implements SshTransport {
 
   @override
   void close() => drop();
+
+  final List<(String, int)> remoteForwards = [];
+  FakeRemoteForward? lastRemoteForward;
+
+  /// Refuses the next [forwardRemote] like a host with the port taken.
+  bool refuseRemoteForward = false;
+
+  @override
+  Future<RemoteForward> forwardRemote(String host, int port) async {
+    remoteForwards.add((host, port));
+    if (refuseRemoteForward) throw const TunnelRefused();
+    return lastRemoteForward = FakeRemoteForward();
+  }
+}
+
+/// Server-side listener handed back by [FakeTransport.forwardRemote].
+class FakeRemoteForward implements RemoteForward {
+  final _channels = StreamController<TunnelChannel>.broadcast();
+  bool closed = false;
+
+  @override
+  Stream<TunnelChannel> get channels => _channels.stream;
+
+  void accept(TunnelChannel channel) => _channels.add(channel);
+
+  @override
+  void close() {
+    closed = true;
+    unawaited(_channels.close());
+  }
 }
 
 /// Builds transports against a [FakeRemote], presenting [hostKey]; can be
