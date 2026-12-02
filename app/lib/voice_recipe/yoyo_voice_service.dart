@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../speech/deepseek_speech.dart';
 import '../state/streaming_asr_model_state.dart';
 import '../state/connection_state.dart';
 import 'voice_recipe.dart';
