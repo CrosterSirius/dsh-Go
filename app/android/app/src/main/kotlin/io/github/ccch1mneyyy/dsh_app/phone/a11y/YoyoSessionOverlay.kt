@@ -19,6 +19,7 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
+import java.io.File
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
@@ -233,6 +234,11 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             setStatus("没有录到声音", "再说一次。", "error")
             YoyoVoiceChannel.finished(at, "empty")
             return
+        }
+        runCatching {
+            val dir = service.getExternalFilesDir(null) ?: service.filesDir
+            File(dir, "last-yoyo.wav").writeBytes(wav)
+            YoyoLog.write("MIC", "debug clip saved: ${dir.absolutePath}/last-yoyo.wav")
         }
         setStatus("识别中…", "正在把这段录音转成文字。", "recognizing")
         YoyoVoiceChannel.finished(at, reason)

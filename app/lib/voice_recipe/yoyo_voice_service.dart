@@ -339,8 +339,17 @@ class YoyoVoiceService {
       if (model == null) return null;
       asr = StreamingAsr();
       final finals = <String>[];
+      var partials = 0;
+      var lastPartial = '';
       sub = asr.events.listen((event) {
-        if (event is StreamingAsrFinal && event.text.trim().isNotEmpty) finals.add(event.text.trim());
+        final text = event.text.trim();
+        if (text.isEmpty) return;
+        if (event is StreamingAsrFinal) {
+          finals.add(text);
+        } else {
+          partials++;
+          lastPartial = text;
+        }
       });
       await asr.start(model);
       _log('local: decoder started');
@@ -351,8 +360,9 @@ class YoyoVoiceService {
       }
       await asr.stop(finalize: true);
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      _log('local: finals=${finals.length} last=${finals.isEmpty ? '' : finals.last}');
-      return finals.isEmpty ? null : finals.last;
+      _log('local: finals=${finals.length} partials=$partials last=${finals.isEmpty ? lastPartial : finals.last}');
+      if (finals.isNotEmpty) return finals.last;
+      return lastPartial.isEmpty ? null : lastPartial;
     } catch (error) {
       _log('local failed: $error');
       return null;
