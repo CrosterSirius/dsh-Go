@@ -304,7 +304,10 @@ class SshHostLink implements HostLink {
       }
       _connectingTransport = null;
       _installTransport(transport);
-      await _openGatewayForward(transport);
+      // Do not block login on the gateway: a host that is slow to release the
+      // port must not delay the conversation. Reconnects retry in the
+      // background until the listener is back.
+      unawaited(_openGatewayForward(transport));
 
       at(HostLinkStep.login);
       final client = await _ensureClient(endpoint, previous);
@@ -426,16 +429,25 @@ class SshHostLink implements HostLink {
   Future<void> _openGatewayForward(SshTransport transport) async {
     if (transport is! SshRemoteForwarder) return;
     final forwarder = transport as SshRemoteForwarder;
-    try {
-      final forward = await PhoneGatewayForward.start(forwarder);
-      if (_closed || !identical(_transport, transport)) {
-        forward.close();
+    // After a network switch the old SSH session may still hold the host's
+    // port for a moment, and the app can be backgrounded while the voice
+    // assistant drives the phone: keep asking until the listener is back.
+    for (var attempt = 0; attempt < 30; attempt++) {
+      if (_closed || !identical(_transport, transport)) return;
+      try {
+        final forward = await PhoneGatewayForward.start(forwarder);
+        if (_closed || !identical(_transport, transport)) {
+          forward.close();
+          return;
+        }
+        _gatewayForward?.close();
+        _gatewayForward = forward;
+        developer.log('phone gateway forward ready (attempt ${attempt + 1})', name: 'dsh.phone-gateway');
         return;
+      } catch (error) {
+        developer.log('phone gateway forward attempt ${attempt + 1} failed: $error', name: 'dsh.phone-gateway');
+        await Future<void>.delayed(const Duration(seconds: 3));
       }
-      _gatewayForward?.close();
-      _gatewayForward = forward;
-    } catch (error) {
-      developer.log('phone gateway forward unavailable: $error', name: 'dsh.phone-gateway');
     }
   }
 
