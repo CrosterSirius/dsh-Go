@@ -1,0 +1,168 @@
+// 设置 › 语音 › 声纹: the persisted profile, its model download, and the two
+// enrolment embeddings. The YOYO verifier reads the same store directly.
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'speaker_embedder.dart';
+import 'speaker_model.dart';
+import 'voiceprint.dart';
+import 'voiceprint_backup.dart';
+import 'voiceprint_store.dart';
+
+enum VoiceprintModelStatus { absent, downloading, ready, failed }
+
+class VoiceprintState {
+  const VoiceprintState({
+    this.profile = const VoiceprintProfile(),
+    this.model = VoiceprintModelStatus.absent,
+    this.done = 0,
+    this.total = SpeakerModelStore.bytes,
+    this.error,
+    this.loading = true,
+  });
+
+  final VoiceprintProfile profile;
+  final VoiceprintModelStatus model;
+  final int done;
+  final int total;
+  final Object? error;
+  final bool loading;
+
+  double get fraction => total <= 0 ? 0 : (done / total).clamp(0, 1);
+  bool get modelReady => model == VoiceprintModelStatus.ready;
+
+  VoiceprintState copyWith({
+    VoiceprintProfile? profile,
+    VoiceprintModelStatus? model,
+    int? done,
+    int? total,
+    Object? error,
+    bool clearError = false,
+    bool? loading,
+  }) => VoiceprintState(
+    profile: profile ?? this.profile,
+    model: model ?? this.model,
+    done: done ?? this.done,
+    total: total ?? this.total,
+    error: clearError ? null : (error ?? this.error),
+    loading: loading ?? this.loading,
+  );
+}
+
+class VoiceprintController extends Notifier<VoiceprintState> {
+  late final VoiceprintStore _store = ref.watch(voiceprintStoreProvider);
+  late final SpeakerModelStore _model = SpeakerModelStore(support: getApplicationSupportDirectory);
+  late final SpeakerEmbedder _embedder = SpeakerEmbedder(model: _model);
+  int _generation = 0;
+  late Future<void> _loaded;
+
+  @override
+  VoiceprintState build() {
+    final generation = ++_generation;
+    _loaded = _load(generation);
+    unawaited(_loaded);
+    return const VoiceprintState();
+  }
+
+  bool _alive(int generation) => ref.mounted && generation == _generation;
+
+  Future<void> _load(int generation) async {
+    try {
+      final profile = await _store.load();
+      final path = await _model.installed();
+      if (!_alive(generation)) return;
+      state = VoiceprintState(
+        profile: profile,
+        model: path == null ? VoiceprintModelStatus.absent : VoiceprintModelStatus.ready,
+        loading: false,
+      );
+    } catch (error) {
+      if (_alive(generation)) state = state.copyWith(error: error, loading: false);
+    }
+  }
+
+  Future<void> refresh() async {
+    await _load(++_generation);
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    await _loaded;
+    final profile = (await _store.load()).copyWith(enabled: enabled, updatedAt: _now());
+    await _save(profile);
+    if (enabled && profile.enrolled) unawaited(ensureModel());
+  }
+
+  Future<void> setSensitivity(VoiceprintSensitivity sensitivity) async {
+    await _loaded;
+    await _save((await _store.load()).copyWith(sensitivity: sensitivity, updatedAt: _now()));
+  }
+
+  Future<void> delete() async {
+    await _loaded;
+    await _save((await _store.load()).copyWith(samples: const [], updatedAt: _now()));
+  }
+
+  Future<void> ensureModel() async {
+    await _loaded;
+    if (state.model == VoiceprintModelStatus.ready || state.model == VoiceprintModelStatus.downloading) return;
+    final generation = _generation;
+    state = state.copyWith(model: VoiceprintModelStatus.downloading, done: 0, clearError: true);
+    try {
+      await _model.ensure(
+        onProgress: (done, total) {
+          if (_alive(generation)) state = state.copyWith(done: done, total: total);
+        },
+      );
+      if (_alive(generation)) {
+        state = state.copyWith(model: VoiceprintModelStatus.ready, done: state.total);
+      }
+    } catch (error) {
+      if (_alive(generation)) state = state.copyWith(model: VoiceprintModelStatus.failed, error: error);
+    }
+  }
+
+  /// Embeds one enrolment clip. The model is downloaded first if needed.
+  Future<Float32List?> embedClip(Uint8List wav) async {
+    await ensureModel();
+    if (state.model != VoiceprintModelStatus.ready) return null;
+    try {
+      return await _embedder.embedWav(wav);
+    } catch (error) {
+      state = state.copyWith(error: error);
+      return null;
+    }
+  }
+
+  Future<bool> saveEnrollment(Float32List speaker, Float32List headset) async {
+    await _loaded;
+    final now = _now();
+    final profile = (await _store.load()).copyWith(
+      samples: [
+        VoiceprintSample(kind: 'speaker', embedding: speaker.toList(growable: false), updatedAt: now),
+        VoiceprintSample(kind: 'headset', embedding: headset.toList(growable: false), updatedAt: now),
+      ],
+      updatedAt: now,
+    );
+    try {
+      await _save(profile);
+      return true;
+    } catch (error) {
+      state = state.copyWith(error: error);
+      return false;
+    }
+  }
+
+  Future<void> _save(VoiceprintProfile profile) async {
+    await _store.save(profile);
+    state = state.copyWith(profile: profile);
+    ref.read(voiceprintBackupProvider).requestSync();
+  }
+
+  static int _now() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+}
+
+final voiceprintProvider = NotifierProvider<VoiceprintController, VoiceprintState>(VoiceprintController.new);

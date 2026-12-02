@@ -14,6 +14,11 @@ import '../speech/voice_cloud.dart';
 import '../state/streaming_asr_model_state.dart';
 import '../state/voice_settings.dart';
 import '../state/connection_state.dart';
+import '../voice/wav_pcm.dart';
+import '../voice/yoyo_vad.dart';
+import '../voiceprint/voiceprint_backup.dart';
+import '../voiceprint/voiceprint_store.dart';
+import '../voiceprint/voiceprint_verifier.dart';
 import 'voice_recipe.dart';
 import 'voice_recipe_backup.dart';
 import 'voice_recipe_builtins.dart';
@@ -30,11 +35,14 @@ class YoyoVoiceService {
   final Ref _ref;
   final VoiceRecipeExecutor _executor = VoiceRecipeExecutor();
   final VoiceRecipeLearner _learner = VoiceRecipeLearner();
+  final YoyoVadModel _vadModel = YoyoVadModel();
+  late final VoiceprintVerifier _voiceprint = VoiceprintVerifier(store: _ref.read(voiceprintStoreProvider));
 
   bool _started = false;
   int _run = 0;
   int _activeSession = 0;
   Completer<void>? _learnCancel;
+  YoyoVadSession? _vad;
 
   void start() {
     if (_started) return;
@@ -42,12 +50,15 @@ class YoyoVoiceService {
     channel.setMethodCallHandler(_handleCall);
     // 备份先挂上：等 SSH 连上后自动合并；这里只实例化监听器。
     _ref.read(voiceRecipeBackupProvider);
+    _ref.read(voiceprintBackupProvider);
   }
 
   void dispose() {
     _run++;
     _learnCancel?.complete();
     _learnCancel = null;
+    unawaited(_vad?.cancel());
+    _vad = null;
     channel.setMethodCallHandler(null);
   }
 
@@ -66,6 +77,19 @@ class YoyoVoiceService {
         final session = args is Map ? args['session'] : null;
         if (session is int && session > 0) _cancel(session);
         return null;
+      case 'recordingStarted':
+        final args = call.arguments;
+        final session = args is Map ? args['session'] : null;
+        if (session is int && session > 0) {
+          _activeSession = session;
+          unawaited(_startVad(session));
+        }
+        return null;
+      case 'recordingFinished':
+        final args = call.arguments;
+        final session = args is Map ? args['session'] : null;
+        if (session is int) unawaited(_finishVad(session));
+        return null;
       default:
         return null;
     }
@@ -78,7 +102,56 @@ class YoyoVoiceService {
     _run++;
     _learnCancel?.complete();
     _learnCancel = null;
+    unawaited(_vad?.cancel());
+    _vad = null;
     _panel('已停止', detail: '这次语音没有继续。', phase: 'stopped');
+  }
+
+  Future<void> _startVad(int session) async {
+    final old = _vad;
+    _vad = null;
+    if (old != null) await old.cancel();
+    if (session != _activeSession) return;
+    _panel('正在听…', detail: '说完停一下，最多 15 秒。', phase: 'listening');
+    final vad = YoyoVadSession(session: session, model: _vadModel, onEnd: (end) => _onVadEnd(session, end));
+    _vad = vad;
+    await vad.start();
+  }
+
+  Future<void> _finishVad(int session) async {
+    final vad = _vad;
+    _vad = null;
+    if (vad != null && vad.session == session) await vad.cancel();
+  }
+
+  Future<void> _onVadEnd(int session, YoyoVadEnd end) async {
+    if (session != _activeSession) return;
+    _vad = null;
+    switch (end) {
+      case YoyoVadEnd.speechEnd:
+        _panel('识别中…', detail: '正在核对声纹并转成文字。', phase: 'recognizing');
+        await _stopNative(session, deliver: true);
+        break;
+      case YoyoVadEnd.noSpeech:
+        _panel('没有听到说话', detail: '再说一次，或靠近一点。', phase: 'error');
+        await _stopNative(session, deliver: false);
+        break;
+      case YoyoVadEnd.cancelled:
+        break;
+      case YoyoVadEnd.error:
+        // The native 15 s cap is still a safe fallback: no energy threshold,
+        // just the recorder's own limit. The clip still passes the voiceprint.
+        _panel('正在听…', detail: 'VAD 未就绪，最多 15 秒。', phase: 'listening');
+        break;
+    }
+  }
+
+  Future<void> _stopNative(int session, {required bool deliver}) async {
+    try {
+      await channel.invokeMethod<void>('stopRecording', {'session': session, 'deliver': deliver});
+    } on Object {
+      // The panel is gone; the recording will end at its own 15 s cap.
+    }
   }
 
   Future<void> _onClip(int session, Uint8List wav) async {
@@ -86,10 +159,29 @@ class YoyoVoiceService {
     _activeSession = session;
     _learnCancel?.complete();
     _learnCancel = null;
+    await _finishVad(session);
     if (wav.length <= 44) {
       _panel('没有录到声音', detail: '再说一次，或换到安静一点的地方。', phase: 'error');
       return;
     }
+    _panel('核对声纹…', detail: '只在识别前核对是否机主。', phase: 'recognizing');
+    try {
+      final voice = await _voiceprint.verifyWav(wav);
+      if (run != _run) return;
+      if (voice.decision == VoiceprintDecision.other) {
+        _panel('不是机主，已忽略', detail: '声纹与已录入的两段不匹配。', phase: 'error');
+        return;
+      }
+      if (voice.decision == VoiceprintDecision.unavailable) {
+        _panel('声纹校验不可用，已忽略', detail: '声纹模型未下载或无法读取；到 设置 → 语音 → 声纹 重新下载。', phase: 'error');
+        return;
+      }
+    } on Object {
+      if (run != _run) return;
+      _panel('声纹校验失败，已忽略', detail: '到 设置 → 语音 → 声纹 检查声纹。', phase: 'error');
+      return;
+    }
+    if (run != _run) return;
     _panel('识别中…', detail: '正在转成文字。', phase: 'recognizing');
     final String transcript;
     try {
@@ -123,11 +215,7 @@ class YoyoVoiceService {
 
     if (match != null) {
       final label = match.learned ? '学习规则' : '内置规则';
-      _panel(
-        '本地执行',
-        detail: '“${_short(heard, 60)}”\n$label：${_callsSummary(match.recipe.calls)}',
-        phase: 'executing',
-      );
+      _panel('本地执行', detail: '“${_short(heard, 60)}”\n$label：${_callsSummary(match.recipe.calls)}', phase: 'executing');
       final result = await _executor.execute(match.recipe.calls);
       if (run != _run) return;
       if (result.ok) {
@@ -232,7 +320,7 @@ class YoyoVoiceService {
   /// The downloaded SenseVoice model, run in this process. Null when it is not
   /// installed or the decoder fails; the caller then asks the person to retry.
   Future<String?> _transcribeLocal(Uint8List wav) async {
-    final pcm = _wavPcm(wav);
+    final pcm = wavPcm(wav);
     if (pcm == null || pcm.isEmpty) return null;
     StreamingAsr? asr;
     StreamSubscription<StreamingAsrEvent>? sub;
@@ -260,27 +348,6 @@ class YoyoVoiceService {
       await sub?.cancel();
       await asr?.dispose();
     }
-  }
-
-  /// PCM bytes of a RIFF/WAVE file (the `data` chunk), or null when it is not one.
-  static Uint8List? _wavPcm(Uint8List bytes) {
-    if (bytes.length < 44) return null;
-    if (String.fromCharCodes(bytes.sublist(0, 4)) != 'RIFF' || String.fromCharCodes(bytes.sublist(8, 12)) != 'WAVE') {
-      return null;
-    }
-    final view = ByteData.sublistView(bytes);
-    var at = 12;
-    while (at + 8 <= bytes.length) {
-      final id = String.fromCharCodes(bytes.sublist(at, at + 4));
-      final size = view.getUint32(at + 4, Endian.little);
-      final start = at + 8;
-      if (id == 'data') {
-        final end = math.min(start + size, bytes.length);
-        return Uint8List.sublistView(bytes, start, end);
-      }
-      at = start + size + (size.isOdd ? 1 : 0);
-    }
-    return null;
   }
 
   void _panel(String status, {String detail = '', String phase = ''}) {

@@ -100,6 +100,15 @@ class VoicePlugin :
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "speechAsset" -> {
+                val name = call.argument<String>("name")
+                if (name != "silero_vad.onnx") return result.error("asset", "unknown speech asset", null)
+                try {
+                    result.success(appContext.assets.open("speech/$name").use { it.readBytes() })
+                } catch (e: Exception) {
+                    result.error("asset", e.message ?: "speech asset unavailable", null)
+                }
+            }
             "capabilities" -> {
                 val environment = VoiceDiagnostics.environment(appContext)
                 result.success(mapOf(
@@ -119,7 +128,7 @@ class VoicePlugin :
                 val source = call.argument<String>("source")
                 val id = call.argument<Number>("pcmSession")?.toLong() ?: 0
                 if (source == null) StreamingPcm.disable(id)
-                else if (source == "call" || source == "dictation") {
+                else if (source == "call" || source == "dictation" || source == "yoyo") {
                     StreamingPcm.enable(source, id) { tap, bytes, valid -> main.post {
                         if (StreamingPcm.current(tap) && valid()) sink?.success(mapOf(
                             "type" to "pcm", "bytes" to bytes, "rate" to 16000,

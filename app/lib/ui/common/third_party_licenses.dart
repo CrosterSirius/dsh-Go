@@ -76,6 +76,7 @@ const _inTheApk = <LicenseEntry>[
   LicenseEntryWithLineBreaks(<String>['ONNX Runtime'], _onnxRuntimeMit),
   // Speech models bundled as assets (app/android/app/src/main/assets/speech).
   LicenseEntryWithLineBreaks(<String>['Silero VAD'], _sileroMit),
+  LicenseEntryWithLineBreaks(<String>['3D-Speaker CAM++'], _speakerModelNotice + _apache2),
   LicenseEntryWithLineBreaks(<String>['smart-turn'], _smartTurnBsd2),
   // Native launcher built from source (runtime/tawcroot/build.py).
   LicenseEntryWithLineBreaks(<String>['tawcroot (tawc)'], _tawcMit),
@@ -210,6 +211,16 @@ MIT License
 Copyright (c) 2020-present Silero Team
 
 $_mitTerms''';
+
+/// 3D-Speaker CAM++ speaker-embedding model, downloaded on demand.
+const _speakerModelNotice = '''
+3D-Speaker CAM++ speaker-embedding model
+3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx
+Published by the 3D-Speaker project; distributed in
+csukuangfj/speaker-embedding-models on Hugging Face.
+https://huggingface.co/csukuangfj/speaker-embedding-models
+The model card declares Apache-2.0.
+''';
 
 /// smart-turn v3.2 (`smart-turn-v3.2-cpu.onnx`), Pipecat.
 const _smartTurnBsd2 = r'''

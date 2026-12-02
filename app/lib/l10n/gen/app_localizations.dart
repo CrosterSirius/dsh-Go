@@ -54647,6 +54647,114 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'操作未完成，请查看本机引擎状态和日志。已切换的模式可在本页确认。'**
   String get workspaceRecoveryFailed;
+
+  /// No description provided for @voiceprintTitle.
+  String get voiceprintTitle;
+
+  /// No description provided for @voiceprintEnabled.
+  String get voiceprintEnabled;
+
+  /// No description provided for @voiceprintEnabledHint.
+  String get voiceprintEnabledHint;
+
+  /// No description provided for @voiceprintSensitivity.
+  String get voiceprintSensitivity;
+
+  /// No description provided for @voiceprintSensitivityHint.
+  String get voiceprintSensitivityHint;
+
+  /// No description provided for @voiceprintLoose.
+  String get voiceprintLoose;
+
+  /// No description provided for @voiceprintNormal.
+  String get voiceprintNormal;
+
+  /// No description provided for @voiceprintStrict.
+  String get voiceprintStrict;
+
+  /// No description provided for @voiceprintEnrolled.
+  String get voiceprintEnrolled;
+
+  /// No description provided for @voiceprintNotEnrolled.
+  String get voiceprintNotEnrolled;
+
+  /// No description provided for @voiceprintEnroll.
+  String get voiceprintEnroll;
+
+  /// No description provided for @voiceprintReenroll.
+  String get voiceprintReenroll;
+
+  /// No description provided for @voiceprintDelete.
+  String get voiceprintDelete;
+
+  /// No description provided for @voiceprintDeleteTitle.
+  String get voiceprintDeleteTitle;
+
+  /// No description provided for @voiceprintDeleteBody.
+  String get voiceprintDeleteBody;
+
+  /// No description provided for @voiceprintFooter.
+  String get voiceprintFooter;
+
+  /// No description provided for @voiceprintModel.
+  String get voiceprintModel;
+
+  /// No description provided for @voiceprintModelHint.
+  String get voiceprintModelHint;
+
+  /// No description provided for @voiceprintModelDownload.
+  String get voiceprintModelDownload;
+
+  /// No description provided for @voiceprintModelDownloading.
+  String voiceprintModelDownloading(int percent);
+
+  /// No description provided for @voiceprintModelReady.
+  String get voiceprintModelReady;
+
+  /// No description provided for @voiceprintModelFailed.
+  String get voiceprintModelFailed;
+
+  /// No description provided for @voiceprintEnrollTitle.
+  String get voiceprintEnrollTitle;
+
+  /// No description provided for @voiceprintEnrollIntro.
+  String get voiceprintEnrollIntro;
+
+  /// No description provided for @voiceprintStepNoHeadphones.
+  String get voiceprintStepNoHeadphones;
+
+  /// No description provided for @voiceprintStepHeadphones.
+  String get voiceprintStepHeadphones;
+
+  /// No description provided for @voiceprintStart.
+  String get voiceprintStart;
+
+  /// No description provided for @voiceprintStop.
+  String get voiceprintStop;
+
+  /// No description provided for @voiceprintRecording.
+  String voiceprintRecording(int seconds);
+
+  /// No description provided for @voiceprintTooShort.
+  String get voiceprintTooShort;
+
+  /// No description provided for @voiceprintRecordingFailed.
+  String get voiceprintRecordingFailed;
+
+  /// No description provided for @voiceprintEmbedding.
+  String get voiceprintEmbedding;
+
+  /// No description provided for @voiceprintSaved.
+  String get voiceprintSaved;
+
+  /// No description provided for @voiceprintNeedPermission.
+  String get voiceprintNeedPermission;
+
+  /// No description provided for @voiceprintSampleMissing.
+  String get voiceprintSampleMissing;
+
+  /// No description provided for @voiceprintEnrollCancel.
+  String get voiceprintEnrollCancel;
 }
 
 class _L10nDelegate extends LocalizationsDelegate<L10n> {

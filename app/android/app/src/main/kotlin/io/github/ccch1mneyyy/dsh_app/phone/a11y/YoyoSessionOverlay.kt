@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 CikeSeven
 // SPDX-License-Identifier: MIT
 //
-// S2/S3: the floating panel YOYO leaves behind. It records at most 15 s, stops
-// after a short silence, and hands the WAV to Dart (cloud ASR + local recipes).
+// S2/S3/S4: the floating panel YOYO leaves behind. It records at most 15 s and
+// hands the WAV to Dart; Silero VAD in Dart decides when speech ended. No
+// Kotlin energy threshold takes part in that decision.
 // No Activity, no full-screen voice page: TYPE_ACCESSIBILITY_OVERLAY so it can
 // appear over whatever app YOYO was covering.
 
@@ -25,8 +26,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import io.github.ccch1mneyyy.dsh_app.nativemedia.SpeechGate
-import io.github.ccch1mneyyy.dsh_app.nativemedia.TurnPause
 import io.github.ccch1mneyyy.dsh_app.voice.WavRecorder
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -40,10 +39,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private var bar: LevelBar? = null
 
     private var recorder: WavRecorder? = null
-    private var gate: SpeechGate? = null
     private var session = 0
-    private var startedAt = 0L
-    private var speechSeen = false
     private var lastLevelAt = 0L
     private val finishing = AtomicBoolean(false)
     private var terminal = false
@@ -150,11 +146,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         stopRecording()
         if (session > 0 && !terminal) YoyoVoiceChannel.cancel(session)
         terminal = false
-        speechSeen = false
         lastLevelAt = 0L
         session = ++nextSession
-        gate = SpeechGate(echoCancelled = false, pause = TurnPause.NORMAL)
-        startedAt = SystemClock.uptimeMillis()
         finishing.set(false)
         bar?.level = 0f
         setStatus("正在听…", "说完停一下，最多 15 秒。", "listening")
@@ -174,6 +167,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             { level -> onLevel(level) },
             { requestFinish("limit") },
             { requestError() },
+            pcmSource = "yoyo",
         )
         if (!rec.start()) {
             terminal = true
@@ -183,18 +177,12 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         }
         recorder = rec
         YoyoLog.write("MIC", "started session=$session")
+        // The PCM frames are now flowing; Dart's Silero VAD decides when speech ends.
+        YoyoVoiceChannel.started(session)
     }
 
     private fun onLevel(level: Double) {
         val now = SystemClock.uptimeMillis()
-        val g = gate
-        if (g != null) {
-            val db = if (level <= 0.0) -100.0 else level * 40.0 - 50.0
-            val edge = runCatching { g.consume(db, now) }.getOrDefault(SpeechGate.Edge.NONE)
-            if (edge == SpeechGate.Edge.START) speechSeen = true
-            if (edge == SpeechGate.Edge.END) requestFinish("silence")
-        }
-        if (!speechSeen && now - startedAt >= 3_500L) requestFinish("silence")
         if (now - lastLevelAt < 50L) return
         lastLevelAt = now
         main.post { bar?.level = level.toFloat() }
@@ -214,7 +202,22 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             finishing.set(true)
             stopRecording()
             setStatus("麦克风出错", "没有录到完整声音，再说一次。", "error")
+            YoyoVoiceChannel.finished(session, "error")
         }
+    }
+
+    /** Dart's VAD ended the turn, or found no speech at all. */
+    fun finishFromDart(at: Int, deliver: Boolean) {
+        if (at != session || terminal) return
+        if (!deliver) {
+            terminal = true
+            finishing.set(true)
+            stopRecording()
+            setStatus("没有听到说话", "再说一次，或靠近一点。", "error")
+            YoyoVoiceChannel.finished(at, "no-speech")
+            return
+        }
+        requestFinish("vad")
     }
 
     private fun finishRecording(reason: String, at: Int) {
@@ -228,15 +231,12 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         if (wav == null || wav.isEmpty()) {
             terminal = true
             setStatus("没有录到声音", "再说一次。", "error")
-            return
-        }
-        if (!speechSeen) {
-            terminal = true
-            setStatus("没有听到说话", "再说一次，或靠近一点。", "error")
+            YoyoVoiceChannel.finished(at, "empty")
             return
         }
         setStatus("识别中…", "正在把这段录音转成文字。", "recognizing")
-        YoyoVoiceChannel.deliverClip(session, wav)
+        YoyoVoiceChannel.finished(at, reason)
+        YoyoVoiceChannel.deliverClip(at, wav)
     }
 
     private fun onStopPressed() {
@@ -274,6 +274,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     }
 
     private fun hide() {
+        if (session > 0 && !terminal) YoyoVoiceChannel.cancel(session)
         stopRecording()
         val panel = root
         val manager = wm

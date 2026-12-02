@@ -26,6 +26,7 @@ class WavRecorder(
     private val onLimit: () -> Unit,
     private val onError: () -> Unit,
     private val isCurrentCapture: () -> Boolean = { true },
+    private val pcmSource: String = "dictation",
 ) {
     private var record: AudioRecord? = null
     private var thread: Thread? = null
@@ -85,7 +86,7 @@ class WavRecorder(
         var pcmTap: StreamingPcm.Tap? = null
         var captured = 0L
         while (running) {
-            val tap = StreamingPcm.current("dictation")
+            val tap = StreamingPcm.current(pcmSource)
             val n = try {
                 r.read(chunk, 0, chunk.size)
             } catch (error: RuntimeException) {

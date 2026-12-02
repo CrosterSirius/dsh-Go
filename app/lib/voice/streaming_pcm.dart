@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'voice_platform_events.dart';
 
-enum StreamingPcmSource { call, dictation }
+enum StreamingPcmSource { call, dictation, yoyo }
 
 /// OH lifecycle signal from the same native tap; Android PCM is unchanged.
 enum StreamingPcmReset { muted, resumed, stopped }

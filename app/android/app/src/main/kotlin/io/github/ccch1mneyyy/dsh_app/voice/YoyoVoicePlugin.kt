@@ -48,6 +48,14 @@ class YoyoVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 )
                 result.success(null)
             }
+            "stopRecording" -> {
+                val args = call.arguments as? Map<*, *>
+                val session = args?.get("session") as? Number
+                if (session == null) result.success(false) else {
+                    YoyoVoiceChannel.stopFromDart(session.toInt(), args["deliver"] as? Boolean ?: true)
+                    result.success(true)
+                }
+            }
             "runTool" -> runTool(call, result)
             else -> result.notImplemented()
         }

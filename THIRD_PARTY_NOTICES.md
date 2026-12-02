@@ -341,6 +341,7 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 | smart-turn v3.2（模型文件 `assets/speech/smart-turn-v3.2-cpu.onnx`） | `f766f81` | BSD-2-Clause | Copyright (c) 2024–2025, Daily | 语音通话判断一句话说完没有 |
 | sherpa-onnx（pub 包 `sherpa_onnx`、`sherpa_onnx_android_*`） | 1.13.4 | Apache-2.0 | Xiaomi Corporation 与 k2-fsa 贡献者 | 手机上的流式语音识别；它带的 `libonnxruntime.so` 也是 ONNX Runtime 1.27.0，只打包一份 |
 | Streaming Zipformer 中英双语模型（不随 APK，按需下载，csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20） | `98590b7` | Apache-2.0 | csukuangfj；上游 pfluo/k2fsa-zipformer-chinese-english-mixed | 实时字幕；许可全文随 APK 的 `assets/licenses/streaming-asr-model-APACHE-2.0.txt` |
+| 3D-Speaker CAM++ 声纹模型（不随 APK，按需下载，csukuangfj/speaker-embedding-models） | `a8055d6` | Apache-2.0 | 3D-Speaker 项目与 csukuangfj | YOYO 语音指令识别前的机主声纹校验；只存向量，不存录音 |
 
 ### tawcroot（tawc，MIT）
 

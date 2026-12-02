@@ -34,6 +34,20 @@ internal object YoyoVoiceChannel {
         main.post { panel?.setStatus(status, detail, phase) }
     }
 
+    fun started(session: Int) {
+        val methodChannel = channel ?: return
+        main.post { methodChannel.invokeMethod("recordingStarted", mapOf("session" to session)) }
+    }
+
+    fun finished(session: Int, reason: String) {
+        val methodChannel = channel ?: return
+        main.post { methodChannel.invokeMethod("recordingFinished", mapOf("session" to session, "reason" to reason)) }
+    }
+
+    fun stopFromDart(session: Int, deliver: Boolean) {
+        main.post { panel?.finishFromDart(session, deliver) }
+    }
+
     fun deliverClip(session: Int, wav: ByteArray) {
         val methodChannel = channel
         if (methodChannel == null) {

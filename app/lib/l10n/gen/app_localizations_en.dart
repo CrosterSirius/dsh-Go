@@ -31511,4 +31511,116 @@ class L10nEn extends L10n {
   @override
   String get workspaceRecoveryFailed =>
       'The operation did not finish. Check the local engine status and logs. This page shows whether the index mode changed.';
+
+  @override
+  String get voiceprintTitle => 'Voiceprint';
+
+  @override
+  String get voiceprintEnabled => 'Voiceprint check';
+
+  @override
+  String get voiceprintEnabledHint => 'Check it is you before each command; off means no filtering';
+
+  @override
+  String get voiceprintSensitivity => 'Sensitivity';
+
+  @override
+  String get voiceprintSensitivityHint => 'Loose 0.5 / Normal 0.65 / Strict 0.75; stricter keeps others out';
+
+  @override
+  String get voiceprintLoose => 'Loose';
+
+  @override
+  String get voiceprintNormal => 'Normal';
+
+  @override
+  String get voiceprintStrict => 'Strict';
+
+  @override
+  String get voiceprintEnrolled => 'Enrolled';
+
+  @override
+  String get voiceprintNotEnrolled => 'Not enrolled';
+
+  @override
+  String get voiceprintEnroll => 'Enrol my voice';
+
+  @override
+  String get voiceprintReenroll => 'Enrol again';
+
+  @override
+  String get voiceprintDelete => 'Delete voiceprint';
+
+  @override
+  String get voiceprintDeleteTitle => 'Delete voiceprint?';
+
+  @override
+  String get voiceprintDeleteBody => 'The two embeddings are removed from this phone and the SFTP backup; voice commands are no longer checked.';
+
+  @override
+  String get voiceprintFooter => 'Used only for YOYO voice commands, never for wake-up; only embeddings are stored, never audio.';
+
+  @override
+  String get voiceprintModel => 'Voiceprint model';
+
+  @override
+  String get voiceprintModelHint => 'About 27 MB is downloaded on first use; processing stays on this phone.';
+
+  @override
+  String get voiceprintModelDownload => 'Download';
+
+  @override
+  String voiceprintModelDownloading(int percent) {
+    return 'Downloading voiceprint model $percent%';
+  }
+
+  @override
+  String get voiceprintModelReady => 'Ready';
+
+  @override
+  String get voiceprintModelFailed => 'Download failed';
+
+  @override
+  String get voiceprintEnrollTitle => 'Enrol voiceprint';
+
+  @override
+  String get voiceprintEnrollIntro => 'Two clips: first without headphones, then with headphones; 8–10 seconds each.';
+
+  @override
+  String get voiceprintStepNoHeadphones => 'Without headphones';
+
+  @override
+  String get voiceprintStepHeadphones => 'With headphones';
+
+  @override
+  String get voiceprintStart => 'Start recording';
+
+  @override
+  String get voiceprintStop => 'Stop recording';
+
+  @override
+  String voiceprintRecording(int seconds) {
+    return 'Recording… $secondss';
+  }
+
+  @override
+  String get voiceprintTooShort => 'Too short; record at least 8 seconds.';
+
+  @override
+  String get voiceprintRecordingFailed => 'Recording failed. Try again.';
+
+  @override
+  String get voiceprintEmbedding => 'Computing voiceprint…';
+
+  @override
+  String get voiceprintSaved => 'Voiceprint saved';
+
+  @override
+  String get voiceprintNeedPermission => 'Microphone permission required';
+
+  @override
+  String get voiceprintSampleMissing => 'This clip is missing';
+
+  @override
+  String get voiceprintEnrollCancel => 'Cancel';
 }

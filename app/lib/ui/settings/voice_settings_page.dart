@@ -14,6 +14,8 @@ import '../../state/streaming_asr_state.dart' show SystemAsrReadiness, ohosStrea
 import '../../state/voice_model_state.dart';
 import '../../state/voice_settings.dart';
 import '../../state/voice_state.dart';
+import '../../voiceprint/voiceprint_controller.dart';
+import '../../voiceprint/voiceprint_page.dart';
 import '../common/app_dialog.dart';
 import '../companion/companion_voice_page.dart';
 import '../providers/provider_widgets.dart';
@@ -133,6 +135,7 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
     final languages = ohos ? ref.watch(voiceCapabilitiesProvider).value?.languages : null;
     final chineseOnly = languages != null && languages.isNotEmpty && languages.every((l) => l.startsWith('zh'));
     final call = ref.watch(callSettingsProvider);
+    final voiceprint = ref.watch(voiceprintProvider);
     final calls = ref.read(callSettingsProvider.notifier);
     return AppPage.list(
       title: l10n.voiceSettingsTitle,
@@ -255,6 +258,21 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
             ),
           ],
         ),
+        if (!harmonyLocal && !wordsForIos)
+          SettingsSection(
+            title: l10n.voiceprintTitle,
+            footer: Text(l10n.voiceprintFooter),
+            children: [
+              SettingsTile(
+                key: const ValueKey('settings-voiceprint'),
+                icon: AppIcons.voice,
+                title: l10n.voiceprintTitle,
+                value: Text(voiceprint.profile.enrolled ? l10n.voiceprintEnrolled : l10n.voiceprintNotEnrolled),
+                onTap: () =>
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VoiceprintPage())),
+              ),
+            ],
+          ),
       ],
     );
   }
