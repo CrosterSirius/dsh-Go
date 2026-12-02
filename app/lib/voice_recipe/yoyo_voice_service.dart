@@ -333,7 +333,7 @@ class YoyoVoiceService {
     try {
       final store = await _ref.read(streamingAsrModelStoreProvider.future);
       final model = await store.installed();
-      _log('local: model=${model == null ? 'null' : model.manifest.name}');
+      _log('local: model=${model == null ? 'null' : (model.isSystem ? 'system' : model.encoder.split('/').last)}');
       if (model == null) return null;
       asr = StreamingAsr();
       final finals = <String>[];
