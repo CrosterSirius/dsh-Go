@@ -51828,6 +51828,18 @@ abstract class L10n {
   /// **'已就绪'**
   String get voiceModelReady;
 
+  /// No description provided for @voiceModelPrimaryReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'主模型已就绪'**
+  String get voiceModelPrimaryReady;
+
+  /// No description provided for @voiceModelPrimaryNotReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'主模型未就绪 · {reason}'**
+  String voiceModelPrimaryNotReady(String reason);
+
   /// No description provided for @voiceModelFailed.
   ///
   /// In zh, this message translates to:
@@ -52212,6 +52224,36 @@ abstract class L10n {
   /// **'戴耳机'**
   String get voiceprintStepHeadphones;
 
+  /// No description provided for @voiceprintStepDistance.
+  ///
+  /// In zh, this message translates to:
+  /// **'远距离（1–2 米）'**
+  String get voiceprintStepDistance;
+
+  /// No description provided for @voiceprintStepMask.
+  ///
+  /// In zh, this message translates to:
+  /// **'戴口罩'**
+  String get voiceprintStepMask;
+
+  /// No description provided for @voiceprintStepHintHeadphones.
+  ///
+  /// In zh, this message translates to:
+  /// **'戴上耳机（有线或蓝牙都行），用平时说话的音量读。'**
+  String get voiceprintStepHintHeadphones;
+
+  /// No description provided for @voiceprintStepHintDistance.
+  ///
+  /// In zh, this message translates to:
+  /// **'把手机放在 1–2 米外，像平时叫助手一样读。'**
+  String get voiceprintStepHintDistance;
+
+  /// No description provided for @voiceprintStepHintMask.
+  ///
+  /// In zh, this message translates to:
+  /// **'戴上口罩，正常音量读。'**
+  String get voiceprintStepHintMask;
+
   /// No description provided for @voiceprintStart.
   ///
   /// In zh, this message translates to:
@@ -52284,11 +52326,23 @@ abstract class L10n {
   /// **'可选'**
   String get voiceprintOptional;
 
+  /// No description provided for @voiceprintOptionalMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没录（可选）'**
+  String get voiceprintOptionalMissing;
+
   /// No description provided for @voiceprintSkipBluetooth.
   ///
   /// In zh, this message translates to:
   /// **'跳过蓝牙耳机，保存'**
   String get voiceprintSkipBluetooth;
+
+  /// No description provided for @voiceprintSkipRemaining.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过剩余，保存'**
+  String get voiceprintSkipRemaining;
 
   /// No description provided for @voiceprintLowSnr.
   ///

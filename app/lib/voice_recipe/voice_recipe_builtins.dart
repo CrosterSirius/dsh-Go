@@ -43,6 +43,11 @@ String _stripAppWords(String text) => text
     .replaceAll(RegExp(r'^[「『“"]|[」』”"]$'), '')
     .trim();
 
+/// 一句话里还有第二个动作：本地只做了一个动作就会静默丢掉后半句。
+/// 这类复合命令交给服务器，别把「打开微信给张三发消息」当成打开一个叫
+/// 「微信给张三发消息」的应用。
+final _compositeTail = RegExp(r'(然后|再|并且|，|,|发消息|发短信|搜索|搜一下|输入|打字|导航|打电话|给.+发)');
+
 // ── 系统按键 ────────────────────────────────────────────────────────────────
 
 VoiceRecipe? _keys(String text) {
@@ -252,7 +257,9 @@ VoiceRecipe? _openApp(String text) {
   final match = RegExp(r'^(?:请|帮我|帮忙)?\s*(?:打开|启动|运行|开启|进入|回到|切到|切换到)\s*(?:一下)?\s*(.+)$').firstMatch(text);
   if (match == null) return null;
   final app = _stripAppWords(match.group(1)!);
-  if (app.isEmpty || app == '设置' || app.contains('闹钟') || app.contains('计时')) return null;
+  if (app.isEmpty || app == '设置' || app.contains('闹钟') || app.contains('计时') || _compositeTail.hasMatch(app)) {
+    return null;
+  }
   return _recipe(text, [
     _call('open', {'app': app}),
   ]);
@@ -262,7 +269,8 @@ VoiceRecipe? _closeApp(String text) {
   final match = RegExp(r'^(?:请|帮我|帮忙)?\s*(?:关闭|退出|关掉|结束|杀掉)\s*(?:一下)?\s*(.+)$').firstMatch(text);
   if (match == null) return null;
   final app = _stripAppWords(match.group(1)!);
-  if (app.isEmpty || app.contains('闹钟') || app.contains('计时') || app.contains('wifi') || app.contains('WiFi')) {
+  if (app.isEmpty || app.contains('闹钟') || app.contains('计时') || app.contains('wifi') || app.contains('WiFi') ||
+      _compositeTail.hasMatch(app)) {
     return null;
   }
   // 普通应用不能直接强制停止别的应用；执行器会先查包名，再用已授权的 Android

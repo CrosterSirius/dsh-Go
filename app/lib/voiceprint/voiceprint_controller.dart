@@ -1,4 +1,4 @@
-// 设置 › 语音 › 声纹: the persisted profile, its model download, and the two
+// 设置 › 语音 › 声纹: the persisted profile, its model download, and the
 // enrolment embeddings. The YOYO verifier reads the same store directly.
 
 import 'dart:async';
@@ -143,19 +143,34 @@ class VoiceprintController extends Notifier<VoiceprintState> {
     }
   }
 
-  /// [clips] are (kind, embedding): speaker, headset and optionally bluetooth.
+  /// [clips] are (kind, embedding): speaker and headset are required; distance
+  /// and mask are optional. Duplicate kinds keep the last clip (the old
+  /// wired/Bluetooth split is folded into one headset condition).
   Future<bool> saveEnrollment(List<(String, Float32List)> clips) async {
     await _loaded;
-    if (clips.length < 2 || !clips.any((c) => c.$1 == 'speaker') || !clips.any((c) => c.$1 == 'headset')) {
+    final byKind = <String, Float32List>{};
+    for (final (kind, embedding) in clips) {
+      if (VoiceprintSample.kinds.contains(kind)) byKind[kind] = embedding;
+    }
+    if (!byKind.containsKey('speaker') || !byKind.containsKey('headset')) {
       state = state.copyWith(error: StateError('incomplete voiceprint enrolment'));
       return false;
     }
     final now = _now();
-    final profile = (await _store.load()).copyWith(
-      samples: [
-        for (final (kind, embedding) in clips)
-          VoiceprintSample(kind: kind, embedding: embedding.toList(growable: false), updatedAt: now),
-      ],
+    final current = await _store.load();
+    final samples = <VoiceprintSample>[];
+    for (final kind in VoiceprintSample.order) {
+      final fresh = byKind[kind];
+      if (fresh != null) {
+        samples.add(VoiceprintSample(kind: kind, embedding: fresh.toList(growable: false), updatedAt: now));
+      } else {
+        // A re-enrolment that skips the optional conditions keeps the old
+        // distance/mask vectors instead of silently deleting them.
+        samples.addAll(current.samples.where((sample) => sample.kind == kind));
+      }
+    }
+    final profile = current.copyWith(
+      samples: samples,
       model: _modelUsed ?? SpeakerModelStore.primary.name,
       updatedAt: now,
     );

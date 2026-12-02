@@ -1,5 +1,8 @@
-// S4 speaker gate: two enrolment embeddings, a threshold chosen by the person,
-// and cosine similarity. Only the vectors are stored; audio never leaves the
+// S4/S5 speaker gate: up to four enrolment embeddings (no headphones, one
+// headphones clip covering wired and Bluetooth, 1–2 m away, and with a mask),
+// a threshold chosen by the person, and cosine similarity. The best matching
+// clip decides, so a command in one of the enrolled conditions is not diluted
+// by the other three. Only the vectors are stored; audio never leaves the
 // recording buffer. This file has no Flutter/plugin dependency so the gate can
 // be tested on its own.
 
@@ -23,22 +26,29 @@ enum VoiceprintSensitivity {
 class VoiceprintSample {
   const VoiceprintSample({required this.kind, required this.embedding, required this.updatedAt});
 
-  /// `speaker` (no headphones), `headset` (wired headphones) or `bluetooth`.
+  /// New clips: `speaker` (no headphones), `headset` (wired or Bluetooth),
+  /// `distance` (1–2 m) and `mask`. Older profiles may still say `bluetooth`;
+  /// [tryParse] folds it into `headset`.
   final String kind;
   final List<double> embedding;
   final int updatedAt;
+
+  static const Set<String> kinds = {'speaker', 'headset', 'distance', 'mask'};
+
+  /// Display and enrolment order; [kinds] is the same set.
+  static const List<String> order = ['speaker', 'headset', 'distance', 'mask'];
 
   Map<String, Object?> toJson() => {'kind': kind, 'embedding': embedding, 'updatedAt': updatedAt};
 
   static VoiceprintSample? tryParse(Object? value) {
     if (value is! Map) return null;
-    final kind = value['kind'];
+    var kind = value['kind'];
+    // S5 stored wired and Bluetooth as separate clips. They are one enrolment
+    // condition now; their vectors stay useful under the merged kind.
+    if (kind == 'bluetooth') kind = 'headset';
     final updatedAt = value['updatedAt'];
     final raw = value['embedding'];
-    if (kind is! String ||
-        (kind != 'speaker' && kind != 'headset' && kind != 'bluetooth') ||
-        updatedAt is! int ||
-        raw is! List) {
+    if (kind is! String || !kinds.contains(kind) || updatedAt is! int || raw is! List) {
       return null;
     }
     if (raw.isEmpty || raw.length > 4096) return null;
@@ -62,7 +72,7 @@ class VoiceprintProfile {
     this.updatedAt = 0,
   });
 
-  static const int version = 1;
+  static const int version = 2;
 
   final bool enabled;
   final VoiceprintSensitivity sensitivity;
@@ -113,7 +123,9 @@ class VoiceprintProfile {
     final samples = <VoiceprintSample>[];
     final raw = value['samples'];
     if (raw is List) {
-      for (final item in raw.take(4)) {
+      // Four conditions today; older profiles may add a second headset vector
+      // (wired + Bluetooth) that is still useful for the best-match rule.
+      for (final item in raw.take(8)) {
         final sample = VoiceprintSample.tryParse(item);
         if (sample != null) samples.add(sample);
       }
@@ -139,10 +151,14 @@ class VoiceprintVerdict {
 
   final bool owner;
 
-  /// 0.65 × best + 0.35 × average over the comparable enrolments.
+  /// The best cosine similarity over the comparable enrolments. It is the
+  /// score the threshold is applied to.
   final double score;
   final double threshold;
   final double best;
+
+  /// Kept for diagnostics: the best-match rule ignores the average, but the
+  /// spread over the enrolled conditions is useful when tuning thresholds.
   final double average;
 }
 
@@ -160,10 +176,12 @@ double cosineSimilarity(List<double> a, List<double> b) {
   return dot / (math.sqrt(na) * math.sqrt(nb));
 }
 
-/// Combines the best and the average similarity over all comparable enrolled
-/// clips: 0.65 × best + 0.35 × average. Mismatched dimensions (an older model
-/// or a corrupt sample) are skipped rather than counted as zero; with no
-/// comparable sample the score is 0. No samples means the gate is not armed.
+/// Applies the threshold to the best similarity over all comparable enrolled
+/// clips. One enrolled condition matching well is enough: a masked or distant
+/// command should not be diluted by the three clips recorded in other
+/// conditions. Mismatched dimensions (an older model or a corrupt sample) are
+/// skipped rather than counted as zero; with no comparable sample the score is
+/// 0. No samples means the gate is not armed.
 VoiceprintVerdict matchVoiceprint(VoiceprintProfile profile, Float32List embedding) {
   final threshold = profile.sensitivity.threshold;
   final scores = <double>[];
@@ -181,10 +199,9 @@ VoiceprintVerdict matchVoiceprint(VoiceprintProfile profile, Float32List embeddi
     sum += score;
   }
   final average = sum / scores.length;
-  final weighted = 0.65 * best + 0.35 * average;
   return VoiceprintVerdict(
-    owner: weighted >= threshold,
-    score: weighted,
+    owner: best >= threshold,
+    score: best,
     threshold: threshold,
     best: best,
     average: average,

@@ -28396,6 +28396,14 @@ class L10nZh extends L10n {
   String get voiceModelReady => '已就绪';
 
   @override
+  String get voiceModelPrimaryReady => '主模型已就绪';
+
+  @override
+  String voiceModelPrimaryNotReady(String reason) {
+    return '主模型未就绪 · $reason';
+  }
+
+  @override
   String get voiceModelFailed => '下载失败';
 
   @override
@@ -28605,7 +28613,22 @@ class L10nZh extends L10n {
   String get voiceprintStepNoHeadphones => '不戴耳机';
 
   @override
-  String get voiceprintStepHeadphones => '戴耳机';
+  String get voiceprintStepHeadphones => '耳机（有线/蓝牙）';
+
+  @override
+  String get voiceprintStepDistance => '远距离（1–2 米）';
+
+  @override
+  String get voiceprintStepMask => '戴口罩';
+
+  @override
+  String get voiceprintStepHintHeadphones => '戴上耳机（有线或蓝牙都行），用平时说话的音量读。';
+
+  @override
+  String get voiceprintStepHintDistance => '把手机放在 1–2 米外，像平时叫助手一样读。';
+
+  @override
+  String get voiceprintStepHintMask => '戴上口罩，正常音量读。';
 
   @override
   String get voiceprintStart => '开始录音';
@@ -28646,7 +28669,13 @@ class L10nZh extends L10n {
   String get voiceprintOptional => '可选';
 
   @override
+  String get voiceprintOptionalMissing => '还没录（可选）';
+
+  @override
   String get voiceprintSkipBluetooth => '跳过蓝牙耳机，保存';
+
+  @override
+  String get voiceprintSkipRemaining => '跳过剩余，保存';
 
   @override
   String get voiceprintLowSnr => '环境太吵，换安静一点的地方重录。';

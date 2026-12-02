@@ -223,24 +223,31 @@ class YoyoVoiceService {
 
     if (match != null) {
       final label = match.learned ? '学习规则' : '内置规则';
-      _panel('本地执行', detail: '“${_short(heard, 60)}”\n$label：${_callsSummary(match.recipe.calls)}', phase: 'executing');
-      final result = await _executor.execute(match.recipe.calls);
-      if (run != _run) return;
-      if (result.ok) {
-        _panel('本地执行', detail: _short(result.text, 200), phase: 'done');
-        return;
-      }
-      if (match.learned) {
-        try {
-          await store.removeKey(match.key);
-          _ref.read(voiceRecipeBackupProvider).requestSync();
-        } on Object {
-          // 删除失败也继续降级：这一条这次仍然交给服务器。
+      // 彩光：本地执行不产生会话回合，单独告诉原生这轮语音正在操作手机。
+      // 走 finally，取消、异常和降级到服务器时都会熄灭。
+      await _setVoiceGlow(true);
+      try {
+        _panel('本地执行', detail: '“${_short(heard, 60)}”\n$label：${_callsSummary(match.recipe.calls)}', phase: 'executing');
+        final result = await _executor.execute(match.recipe.calls);
+        if (run != _run) return;
+        if (result.ok) {
+          _panel('本地执行', detail: _short(result.text, 200), phase: 'done');
+          return;
         }
+        if (match.learned) {
+          try {
+            await store.removeKey(match.key);
+            _ref.read(voiceRecipeBackupProvider).requestSync();
+          } on Object {
+            // 删除失败也继续降级：这一条这次仍然交给服务器。
+          }
+        }
+        if (run != _run) return;
+        _panel('本地执行失败', detail: '${_short(result.text, 120)}\n已把原文发给服务器。', phase: 'fallback');
+        await _sendToServer(heard, run);
+      } finally {
+        await _setVoiceGlow(false);
       }
-      if (run != _run) return;
-      _panel('本地执行失败', detail: '${_short(result.text, 120)}\n已把原文发给服务器。', phase: 'fallback');
-      await _sendToServer(heard, run);
       return;
     }
 
@@ -285,11 +292,17 @@ class YoyoVoiceService {
   }
 
   Future<String> _transcribe(Uint8List wav) async {
-    // 先本地：App 内已下载的 sherpa 模型，不依赖本机引擎、不切主机、离线可用。
+    // 先本地：SenseVoice 在主模型里，不依赖云端、离线可用。
     final local = await _transcribeLocal(wav);
-    if (local != null && local.trim().isNotEmpty) return local;
-    // 本地听不出来时才用云端识别；识别出的文字仍走本地规则，匹配不上才交给服务器执行。
-    return _transcribeCloud(wav);
+    final text = local.text?.trim();
+    if (text != null && text.isNotEmpty) return text;
+    // 本地失败时才用云端；把本地原因留下，云端也失败时一起报，
+    // 不再让「没有可用的云端识别」盖住真正的本地故障。
+    try {
+      return await _transcribeCloud(wav);
+    } on Object catch (error) {
+      throw _YoyoAsrError(local.failure, error);
+    }
   }
 
   Future<String> _transcribeCloud(Uint8List wav) async {
@@ -327,35 +340,43 @@ class YoyoVoiceService {
 
   /// Local recognition: the Chinese SenseVoice model in the on-device engine's
   /// rootfs first (it is the model the app's own 语音模型 setting downloads),
-  /// then the smaller streaming decoder as a last resort. Null when neither
-  /// can read the clip; the caller then asks the person to retry.
-  Future<String?> _transcribeLocal(Uint8List wav) async {
+  /// then the smaller streaming decoder as a last resort. The failure reason is
+  /// kept so the panel can say whether the main model is missing, nothing was
+  /// heard, or decoding failed.
+  Future<_LocalAsrResult> _transcribeLocal(Uint8List wav) async {
     final rate = wavSampleRate(wav);
     var pcm = wavPcm(wav);
     _log('local: wav=${wav.length} rate=${rate ?? -1} pcm=${pcm?.length ?? -1}');
-    if (pcm == null || pcm.isEmpty) return null;
+    if (pcm == null || pcm.isEmpty) return const _LocalAsrResult.failure(_LocalAsrFailure.decodeFailed);
     if (rate != null) pcm = resample16k(pcm, rate);
     final offline = await _transcribeOffline(pcm);
-    if (offline != null && offline.trim().isNotEmpty) return offline.trim();
-    return _transcribeStreaming(pcm);
+    if (offline.text != null && offline.text!.trim().isNotEmpty) return offline;
+    // The streaming model is English-only. If the main Chinese model is not
+    // there, sending the clip through it produces noise, not a fallback.
+    if (offline.failure == _LocalAsrFailure.noEngine || offline.failure == _LocalAsrFailure.modelMissing) {
+      return offline;
+    }
+    final streaming = await _transcribeStreaming(pcm);
+    if (streaming.text != null && streaming.text!.trim().isNotEmpty) return streaming;
+    return _LocalAsrResult.failure(offline.failure ?? streaming.failure ?? _LocalAsrFailure.noSpeech);
   }
 
   /// SenseVoice (int8) from the engine's rootfs: offline, Chinese-first, and
   /// the model the person already downloaded in 语音设置.
-  Future<String?> _transcribeOffline(Uint8List pcm) async {
+  Future<_LocalAsrResult> _transcribeOffline(Uint8List pcm) async {
     sherpa.OfflineRecognizer? recognizer;
     try {
       sherpa.initBindings();
       final files = await _ref.read(voiceModelPlatformProvider).files();
       if (files == null) {
         _log('offline: no rootfs');
-        return null;
+        return const _LocalAsrResult.failure(_LocalAsrFailure.noEngine);
       }
       final model = files.host('${VoiceModelPaths.recognizerDir}/model.int8.onnx');
       final tokens = files.host('${VoiceModelPaths.recognizerDir}/tokens.txt');
       if (!model.existsSync() || !tokens.existsSync()) {
         _log('offline: model missing model=${model.path} exists=${model.existsSync()} tokens=${tokens.existsSync()}');
-        return null;
+        return const _LocalAsrResult.failure(_LocalAsrFailure.modelMissing);
       }
       final samples = Float32List(pcm.length ~/ 2);
       final bytes = ByteData.sublistView(pcm);
@@ -380,10 +401,10 @@ class YoyoVoiceService {
       recognizer.decode(stream);
       final text = recognizer.getResult(stream).text.trim();
       _log('offline: text=$text');
-      return text.isEmpty ? null : text;
+      return text.isEmpty ? const _LocalAsrResult.failure(_LocalAsrFailure.noSpeech) : _LocalAsrResult.text(text);
     } catch (error) {
       _log('offline failed: $error');
-      return null;
+      return const _LocalAsrResult.failure(_LocalAsrFailure.decodeFailed);
     } finally {
       recognizer?.free();
     }
@@ -391,14 +412,14 @@ class YoyoVoiceService {
 
   /// The streaming decoder (small, realtime captions). Kept as a fallback for
   /// hosts whose rootfs has no SenseVoice model.
-  Future<String?> _transcribeStreaming(Uint8List pcm) async {
+  Future<_LocalAsrResult> _transcribeStreaming(Uint8List pcm) async {
     StreamingAsr? asr;
     StreamSubscription<StreamingAsrEvent>? sub;
     try {
       final store = await _ref.read(streamingAsrModelStoreProvider.future);
       final model = await store.installed();
       _log('local: model=${model == null ? 'null' : (model.isSystem ? 'system' : model.encoder.split('/').last)}');
-      if (model == null) return null;
+      if (model == null) return const _LocalAsrResult.failure(_LocalAsrFailure.modelMissing);
       asr = StreamingAsr();
       final finals = <String>[];
       var partials = 0;
@@ -423,11 +444,13 @@ class YoyoVoiceService {
       await asr.stop(finalize: true);
       await Future<void>.delayed(const Duration(milliseconds: 300));
       _log('local: finals=${finals.length} partials=$partials last=${finals.isEmpty ? lastPartial : finals.last}');
-      if (finals.isNotEmpty) return finals.last;
-      return lastPartial.isEmpty ? null : lastPartial;
+      if (finals.isNotEmpty) return _LocalAsrResult.text(finals.last);
+      return lastPartial.isEmpty
+          ? const _LocalAsrResult.failure(_LocalAsrFailure.noSpeech)
+          : _LocalAsrResult.text(lastPartial);
     } catch (error) {
       _log('local failed: $error');
-      return null;
+      return const _LocalAsrResult.failure(_LocalAsrFailure.decodeFailed);
     } finally {
       await sub?.cancel();
       await asr?.dispose();
@@ -436,6 +459,17 @@ class YoyoVoiceService {
 
   void _log(String message) {
     unawaited(channel.invokeMethod<void>('log', message).then((_) {}, onError: (Object _) {}));
+  }
+
+  /// Edge glow while a local recipe drives the phone. It is separate from the
+  /// session's running state: a local command has no turn, so the usual beam
+  /// never sees one.
+  Future<void> _setVoiceGlow(bool on) async {
+    try {
+      await channel.invokeMethod<void>('controlVoiceGlow', on);
+    } on Object {
+      // The activity may be gone; the phone tools still ran.
+    }
   }
 
   void _panel(String status, {String detail = '', String phase = ''}) {
@@ -462,6 +496,23 @@ class YoyoVoiceService {
       error.toString().replaceFirst(RegExp(r'^(?:DshRemoteException|Exception):\s*'), '');
 
   static String _asrError(Object error) {
+    if (error is _YoyoAsrError) {
+      final local = switch (error.local) {
+        _LocalAsrFailure.noEngine ||
+        _LocalAsrFailure.modelMissing => '主模型未就绪：本机引擎未连接或 SenseVoice 模型未下载。',
+        _LocalAsrFailure.noSpeech => '没听清，再说一次。',
+        _LocalAsrFailure.decodeFailed => '本地识别解码失败，再说一次；仍失败请重新下载主模型。',
+        null => null,
+      };
+      if (local == null) return _cloudError(error.cloud);
+      // 没听清就是这次没说话，别再补一段云端故障把话说复杂。
+      if (error.local == _LocalAsrFailure.noSpeech) return local;
+      return '$local\n云端也不可用：${_cloudError(error.cloud)}';
+    }
+    return _cloudError(error);
+  }
+
+  static String _cloudError(Object error) {
     if (error is DeepSeekSpeechError) {
       return switch (error.failure) {
         DeepSeekSpeechFailure.noCredential ||
@@ -479,6 +530,26 @@ class YoyoVoiceService {
     }
     return '识别失败：${_short(_describe(error), 120)}';
   }
+}
+
+/// Why local recognition had no text. The panel shows the specific reason.
+enum _LocalAsrFailure { noEngine, modelMissing, noSpeech, decodeFailed }
+
+class _LocalAsrResult {
+  const _LocalAsrResult.text(this.text) : failure = null;
+  const _LocalAsrResult.failure(this.failure) : text = null;
+
+  final String? text;
+  final _LocalAsrFailure? failure;
+}
+
+/// Local failure plus the cloud error that followed it: the panel can name both
+/// instead of reporting only "云端不可用" when the main model was the problem.
+class _YoyoAsrError implements Exception {
+  const _YoyoAsrError(this.local, this.cloud);
+
+  final _LocalAsrFailure? local;
+  final Object cloud;
 }
 
 final yoyoVoiceServiceProvider = Provider<YoyoVoiceService>((ref) {

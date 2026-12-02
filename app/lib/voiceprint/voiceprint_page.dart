@@ -37,9 +37,7 @@ class _VoiceprintPageState extends ConsumerState<VoiceprintPage> {
     final state = ref.watch(voiceprintProvider);
     final controller = ref.read(voiceprintProvider.notifier);
     final profile = state.profile;
-    final savedSpeaker = profile.samples.where((s) => s.kind == 'speaker').isNotEmpty;
-    final savedHeadset = profile.samples.where((s) => s.kind == 'headset').isNotEmpty;
-    final savedBluetooth = profile.samples.where((s) => s.kind == 'bluetooth').isNotEmpty;
+    final saved = {for (final sample in profile.samples) sample.kind};
     return AppPage.list(
       title: l10n.voiceprintTitle,
       children: [
@@ -57,17 +55,22 @@ class _VoiceprintPageState extends ConsumerState<VoiceprintPage> {
             SettingsTile(
               key: const ValueKey('voiceprint-no-headphones'),
               title: l10n.voiceprintStepNoHeadphones,
-              value: Text(savedSpeaker ? l10n.voiceprintEnrolled : l10n.voiceprintSampleMissing),
+              value: Text(saved.contains('speaker') ? l10n.voiceprintEnrolled : l10n.voiceprintSampleMissing),
             ),
             SettingsTile(
               key: const ValueKey('voiceprint-headphones'),
               title: l10n.voiceprintStepHeadphones,
-              value: Text(savedHeadset ? l10n.voiceprintEnrolled : l10n.voiceprintSampleMissing),
+              value: Text(saved.contains('headset') ? l10n.voiceprintEnrolled : l10n.voiceprintSampleMissing),
             ),
             SettingsTile(
-              key: const ValueKey('voiceprint-bluetooth'),
-              title: l10n.voiceprintStepBluetooth,
-              value: Text(savedBluetooth ? l10n.voiceprintEnrolled : l10n.voiceprintOptional),
+              key: const ValueKey('voiceprint-distance'),
+              title: l10n.voiceprintStepDistance,
+              value: Text(saved.contains('distance') ? l10n.voiceprintEnrolled : l10n.voiceprintOptionalMissing),
+            ),
+            SettingsTile(
+              key: const ValueKey('voiceprint-mask'),
+              title: l10n.voiceprintStepMask,
+              value: Text(saved.contains('mask') ? l10n.voiceprintEnrolled : l10n.voiceprintOptionalMissing),
             ),
             SettingsTile(
               key: const ValueKey('voiceprint-enroll'),

@@ -139,6 +139,16 @@ void main() {
     return model;
   }
 
+  testWidgets('the status names the primary model', (tester) async {
+    await pumpCard(tester, states['ready']!);
+    expect(find.text('主模型已就绪'), findsOneWidget);
+  });
+
+  testWidgets('a missing primary model says so instead of just “not downloaded”', (tester) async {
+    await pumpCard(tester, states['absent']!);
+    expect(find.textContaining('主模型未就绪'), findsOneWidget);
+  });
+
   for (final width in [320.0, 390.0]) {
     for (final scale in [1.0, 2.0]) {
       for (final MapEntry(key: name, value: state) in states.entries) {

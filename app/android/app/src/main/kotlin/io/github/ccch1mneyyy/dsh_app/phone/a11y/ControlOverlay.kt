@@ -132,6 +132,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     // ---- main-thread state ----
     private var statusText: String? = null
+    private var voiceGlow = PhoneControl.voiceGlow
     private val statusOwnership = StatusOwnership()
     private var line: StatusLine? = null
     private val steps = StepHistory()
@@ -556,6 +557,9 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     fun destroy() {
         destroying = true
+        // A voice-only beam has no capsule; never leave its window behind.
+        voiceGlow = false
+        PhoneControl.voiceGlow = false
         if (active === this) active = null
         sharedPrompt?.ticket?.stop()
         pendingConfirm?.resolve(Decision.STOP)
@@ -820,15 +824,36 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     /**
      * 老板定的语义：彩光 = 这一轮任务还在进行。第一次操控亮起，一直亮到本轮对话结束
      * （Dart 侧收到会话 running=false）才灭；中途的思考/换步不能灭，否则老板会以为做完了。
+     * 本地 YOYO 执行没有会话，用 [voiceGlow] 单独点亮同一圈光。
      */
     internal fun refreshBeam() {
-        val on = edgeGlow && statusText != null && PhoneControl.turnActive &&
+        val on = edgeGlow && (statusText != null || voiceGlow) &&
+            (PhoneControl.turnActive || PhoneControl.voiceGlow) &&
             !captureHidden && !passThrough && !stoppedNote && !destroying
         beam.set(on = on, paused = paused)
     }
 
     internal fun onTurnActiveChanged() {
         main.post { refreshBeam() }
+    }
+
+    /** A local YOYO recipe started or finished; it has no task or capsule of its own. */
+    internal fun onVoiceGlowChanged() {
+        main.post {
+            voiceGlow = PhoneControl.voiceGlow
+            if (voiceGlow && pill == null && !beam.attached) {
+                // The beam owns a window of its own. Attach it without a capsule:
+                // the person sees the edge light, not controls for a task that does not exist.
+                beam.attach(
+                    s(R.string.overlay_window_title),
+                    isDark(),
+                    ThemeAccent.notificationColor(service),
+                    captureHidden || passThrough,
+                )
+            }
+            refreshBeam()
+            if (!voiceGlow && pill == null && statusText == null) beam.detach(animated = animationsOn())
+        }
     }
 
     /** 「已解除限制」 in bold over what is lifted (「系统设置、密码和验证码」), a size smaller. */
@@ -854,13 +879,20 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         screen?.let { screen = null; it.remove(animated && animationsOn()) }
         timedTask = null
         taskStartedAt = null
-        val p = pill ?: return
+        val p = pill
+        if (p == null) {
+            // The beam can be up for a local YOYO command without a capsule.
+            if (!voiceGlow && beam.attached) beam.detach(animated && animationsOn())
+            return
+        }
         endEditing()
         main.removeCallbacks(foldTick)
         main.removeCallbacks(shrinkTick)
         lift?.cancel()
         lift = null
-        beam.detach(animated && animationsOn())
+        // A local YOYO command may still be running after a task's capsule goes:
+        // keep its edge light, otherwise end it with the capsule.
+        if (voiceGlow) refreshBeam() else beam.detach(animated && animationsOn())
         fold.reset()
         if (preservePrompts) {
             if (waiting()) fold.hold(FoldClock.Hold.CONFIRM, now())

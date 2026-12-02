@@ -1190,9 +1190,17 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         /** True while the conversation that drives the phone still runs; the edge beam follows it. */
         @Volatile var turnActive = false
 
+        /** True while a local YOYO recipe drives the phone without a conversation turn. */
+        @Volatile var voiceGlow = false
+
         fun controlTurnActiveChanged(active: Boolean) {
             turnActive = active
             io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onTurnActiveChanged()
+        }
+
+        fun controlVoiceGlowChanged(active: Boolean) {
+            voiceGlow = active
+            io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onVoiceGlowChanged()
         }
 
         const val SERVER_VERSION = "1"

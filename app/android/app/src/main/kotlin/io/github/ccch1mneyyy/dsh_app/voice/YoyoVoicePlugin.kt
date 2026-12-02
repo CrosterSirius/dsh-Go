@@ -61,6 +61,10 @@ class YoyoVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(true)
                 }
             }
+            "controlVoiceGlow" -> {
+                PhoneControl.controlVoiceGlowChanged(call.arguments as? Boolean ?: false)
+                result.success(null)
+            }
             "runTool" -> runTool(call, result)
             else -> result.notImplemented()
         }

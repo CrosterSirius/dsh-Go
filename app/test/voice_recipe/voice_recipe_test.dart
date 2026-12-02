@@ -91,6 +91,12 @@ void main() {
     test('unknown speech is left to the session', () {
       expect(matchBuiltinVoiceRecipe('今天天气怎么样'), isNull);
     });
+
+    test('composite commands are not half-executed locally', () {
+      expect(matchBuiltinVoiceRecipe('打开微信给张三发消息'), isNull);
+      expect(matchBuiltinVoiceRecipe('打开微信然后回桌面'), isNull);
+      expect(matchBuiltinVoiceRecipe('打开微信搜索周杰伦'), isNull);
+    });
   });
 
   group('recipe json', () {
@@ -138,6 +144,46 @@ void main() {
       final recipe = VoiceRecipe.tryParse(valid(name: 'settings', args: {'page': 'wifi'}));
       expect(recipe, isNotNull);
       expect(recipe!.calls.single.name, 'settings');
+    });
+
+    test('stable calls stay learnable', () {
+      expect(VoiceRecipe.tryParse(valid(name: 'open', args: {'app': '微信'})), isNotNull);
+      expect(VoiceRecipe.tryParse(valid(name: 'key', args: {'key': 'home'})), isNotNull);
+      expect(VoiceRecipe.tryParse(valid(name: 'settings', args: {'page': 'wifi'})), isNotNull);
+      expect(
+        VoiceRecipe.tryParse(valid(name: 'intent', args: {'kind': 'settings', 'page': 'wifi'})),
+        isNotNull,
+      );
+    });
+
+    test('parameterized calls are never learned', () {
+      const calls = [
+        VoiceRecipeCall('notify', {'title': '提醒', 'text': '开会'}),
+        VoiceRecipeCall('intent', {'kind': 'sms_draft', 'number': '10086', 'text': '到了'}),
+        VoiceRecipeCall('intent', {'kind': 'navigate', 'destination': '公司'}),
+        VoiceRecipeCall('intent', {'kind': 'alarm', 'hour': 7, 'minute': 30}),
+        VoiceRecipeCall('open', {'app': '微信', 'query': '张三'}),
+        VoiceRecipeCall('key', {'key': 'shell'}),
+      ];
+      for (final call in calls) {
+        expect(
+          VoiceRecipe.tryParse(valid(name: call.name, args: call.args)),
+          isNull,
+          reason: '${call.name} ${call.args}',
+        );
+      }
+    });
+
+    test('a parameterized dsh-recipe is reported as not learned', () {
+      final parsed = parseLearnedVoiceRecipe(
+        '好的。\n\n```dsh-recipe\n'
+        '{"version":1,"text":"给10086发短信","calls":[{"name":"intent","args":'
+        '{"kind":"sms_draft","number":"10086","text":"到了"}}],"updatedAt":1}\n```',
+        '给10086发短信',
+      );
+      expect(parsed.foundBlock, isTrue);
+      expect(parsed.recipe, isNull);
+      expect(parsed.error, contains('不学习'));
     });
 
     test('book merge keeps the newer updatedAt', () {

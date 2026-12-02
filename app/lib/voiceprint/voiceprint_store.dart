@@ -1,5 +1,5 @@
-// The speaker profile in SharedPreferences: two embeddings, the switch and the
-// sensitivity. No audio and no names.
+// The speaker profile in SharedPreferences: up to four embeddings, the switch
+// and the sensitivity. No audio and no names.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';

@@ -33,20 +33,52 @@ void main() {
     expect(other.owner, isFalse);
   });
 
-  test('three clips combine max and average with 0.65/0.35 weights', () {
+  test('the best matching clip decides, not the average', () {
     final profile = VoiceprintProfile(
       samples: const [
         VoiceprintSample(kind: 'speaker', embedding: [1, 0], updatedAt: 1),
         VoiceprintSample(kind: 'headset', embedding: [0.8, 0.6], updatedAt: 1),
-        VoiceprintSample(kind: 'bluetooth', embedding: [0, 1], updatedAt: 1),
+        VoiceprintSample(kind: 'mask', embedding: [0, 1], updatedAt: 1),
       ],
       updatedAt: 2,
     );
     final match = matchVoiceprint(profile, Float32List.fromList([1, 0]));
     expect(match.best, closeTo(1, 1e-9));
     expect(match.average, closeTo((1 + 0.8 + 0) / 3, 1e-6));
-    expect(match.score, closeTo(0.65 * 1 + 0.35 * (1.8 / 3), 1e-6));
+    expect(match.score, closeTo(1, 1e-9));
     expect(match.owner, isTrue);
+  });
+
+  test('four enrolled conditions are all compared', () {
+    final profile = VoiceprintProfile(
+      samples: const [
+        VoiceprintSample(kind: 'speaker', embedding: [1, 0], updatedAt: 1),
+        VoiceprintSample(kind: 'headset', embedding: [0, 1], updatedAt: 1),
+        VoiceprintSample(kind: 'distance', embedding: [0.6, 0.8], updatedAt: 1),
+        VoiceprintSample(kind: 'mask', embedding: [0.8, 0.6], updatedAt: 1),
+      ],
+      updatedAt: 2,
+    );
+    final match = matchVoiceprint(profile, Float32List.fromList([0.8, 0.6]));
+    expect(match.best, closeTo(1, 1e-9));
+    expect(match.score, match.best);
+    expect(match.owner, isTrue);
+  });
+
+  test('S5 Bluetooth vectors migrate into the merged headphones condition', () {
+    final profile = VoiceprintProfile.fromJson({
+      'version': 1,
+      'samples': [
+        {'kind': 'speaker', 'embedding': [1, 0], 'updatedAt': 1},
+        {'kind': 'headset', 'embedding': [0.8, 0.6], 'updatedAt': 2},
+        {'kind': 'bluetooth', 'embedding': [0, 1], 'updatedAt': 3},
+      ],
+      'updatedAt': 4,
+    });
+    expect(profile.samples.map((s) => s.kind).toList(), ['speaker', 'headset', 'headset']);
+    final again = VoiceprintProfile.fromJson(profile.encode());
+    expect(again.samples.length, 3);
+    expect(again.samples.where((s) => s.kind == 'headset'), hasLength(2));
   });
 
   test('different embedding dimensions are skipped, not scored as zero', () {

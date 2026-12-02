@@ -402,14 +402,21 @@ class VoiceModelCard extends ConsumerWidget {
     final total = voiceModelMegabytes(model.totalBytes);
     final partial = model.doneBytes > 0 && model.doneBytes < model.totalBytes;
 
+    // YOYO 的识别主模型是这张卡；实时字幕那张是备用/英文兜底。把“主模型”
+    // 写进状态，别让人把“已就绪”当成另一个模型的。
+    final reason = switch (model.status) {
+      VoiceModelStatus.waiting => l10n.voiceModelWaiting,
+      VoiceModelStatus.absent => l10n.voiceModelAbsent,
+      VoiceModelStatus.downloading => '${l10n.voiceModelDownloading} ${((model.fraction ?? 0) * 100).floor()}%',
+      VoiceModelStatus.preparing => l10n.voiceModelPreparing,
+      VoiceModelStatus.failed => voiceModelFailureText(l10n, model.failure, neededBytes: model.neededBytes),
+      VoiceModelStatus.ready || VoiceModelStatus.unsupported => null,
+    };
     final (status, statusColor) = switch (model.status) {
-      VoiceModelStatus.waiting => (l10n.voiceModelWaiting, colors.textTertiary),
+      VoiceModelStatus.ready => (l10n.voiceModelPrimaryReady, colors.success),
       VoiceModelStatus.unsupported => (l10n.voiceModelUnsupported, colors.textTertiary),
-      VoiceModelStatus.absent => (l10n.voiceModelAbsent, theme.colorScheme.onSurfaceVariant),
-      VoiceModelStatus.downloading => ('${((model.fraction ?? 0) * 100).floor()}%', theme.colorScheme.onSurfaceVariant),
-      VoiceModelStatus.preparing => (l10n.voiceModelPreparing, theme.colorScheme.onSurfaceVariant),
-      VoiceModelStatus.ready => (l10n.voiceModelReady, colors.success),
-      VoiceModelStatus.failed => (l10n.voiceModelFailed, colors.danger),
+      VoiceModelStatus.failed => (l10n.voiceModelPrimaryNotReady(reason!), colors.danger),
+      _ => (l10n.voiceModelPrimaryNotReady(reason!), theme.colorScheme.onSurfaceVariant),
     };
     final note = switch (model.status) {
       VoiceModelStatus.downloading => l10n.voiceModelBytes(voiceModelMegabytes(model.doneBytes), total),

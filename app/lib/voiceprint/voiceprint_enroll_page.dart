@@ -1,6 +1,7 @@
-// Three guided clips: no headphones, wired headphones, and an optional
-// Bluetooth headset. Each is 12–15 seconds (a hard 6 s/SNR gate rejects bad
-// ones); the WAV is denoised, embedded and dropped. Only vectors are saved.
+// Four guided clips: no headphones, one headphones clip (wired or Bluetooth),
+// 1–2 m away, and with a mask. Each is 12–15 seconds (a hard 6 s/SNR gate
+// rejects bad ones); the WAV is denoised, embedded and dropped. Only vectors
+// are saved. The first two are required; the last two can be added later.
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -12,6 +13,7 @@ import '../l10n/l10n.dart';
 import '../ui/chat/voice/voice_bridge.dart';
 import '../ui/settings/settings_widgets.dart';
 import '../ui/shell/page_frame.dart';
+import 'voiceprint.dart';
 import 'voiceprint_controller.dart';
 import 'voiceprint_quality.dart';
 
@@ -24,7 +26,7 @@ class VoiceprintEnrollPage extends ConsumerStatefulWidget {
 
 class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
   static const _maxSeconds = 15;
-  static const _kinds = ['speaker', 'headset', 'bluetooth'];
+  static const _kinds = VoiceprintSample.order;
 
   final _bridge = MethodChannelVoiceBridge();
   final _clips = <String, Float32List>{};
@@ -39,6 +41,13 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
 
   String get _kind => _kinds[_step];
 
+  static String _titleFor(L10n l10n, String kind) => switch (kind) {
+    'speaker' => l10n.voiceprintStepNoHeadphones,
+    'headset' => l10n.voiceprintStepHeadphones,
+    'distance' => l10n.voiceprintStepDistance,
+    _ => l10n.voiceprintStepMask,
+  };
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -51,12 +60,14 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = ref.watch(voiceprintProvider);
-    final stepTitle = switch (_step) {
-      0 => l10n.voiceprintStepNoHeadphones,
-      1 => l10n.voiceprintStepHeadphones,
-      _ => l10n.voiceprintStepBluetooth,
+    final stepTitle = _titleFor(l10n, _kind);
+    final optional = _step >= 2;
+    final hint = switch (_step) {
+      1 => l10n.voiceprintStepHintHeadphones,
+      2 => l10n.voiceprintStepHintDistance,
+      3 => l10n.voiceprintStepHintMask,
+      _ => null,
     };
-    final optional = _step == 2;
     return AppPage.list(
       title: l10n.voiceprintEnrollTitle,
       children: [
@@ -69,17 +80,23 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
               color: Theme.of(context).colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Text(l10n.voiceprintPromptPassage),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l10n.voiceprintPromptPassage),
+                if (hint != null) ...[
+                  const SizedBox(height: 8),
+                  Text(hint, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ],
+            ),
           ),
         ),
         SettingsSection(
           children: [
-            if (_clips.containsKey('speaker'))
-              SettingsTile(title: l10n.voiceprintStepNoHeadphones, value: Text(l10n.voiceprintEnrolled)),
-            if (_clips.containsKey('headset'))
-              SettingsTile(title: l10n.voiceprintStepHeadphones, value: Text(l10n.voiceprintEnrolled)),
-            if (_clips.containsKey('bluetooth'))
-              SettingsTile(title: l10n.voiceprintStepBluetooth, value: Text(l10n.voiceprintEnrolled)),
+            for (final kind in _kinds)
+              if (_clips.containsKey(kind))
+                SettingsTile(title: _titleFor(l10n, kind), value: Text(l10n.voiceprintEnrolled)),
             SettingsTile(
               key: const ValueKey('voiceprint-recording-step'),
               title: optional ? '$stepTitle · ${l10n.voiceprintOptional}' : stepTitle,
@@ -131,9 +148,9 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: OutlinedButton(
-              key: const ValueKey('voiceprint-skip-bluetooth'),
+              key: const ValueKey('voiceprint-skip-remaining'),
               onPressed: () => unawaited(_saveAndExit()),
-              child: Text(l10n.voiceprintSkipBluetooth),
+              child: Text(l10n.voiceprintSkipRemaining),
             ),
           ),
         Padding(

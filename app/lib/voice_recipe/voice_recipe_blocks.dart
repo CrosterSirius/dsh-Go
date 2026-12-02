@@ -56,7 +56,10 @@ LearnedVoiceRecipe parseLearnedVoiceRecipe(String markdown, String text, {int? n
   }
   final parsed = VoiceRecipe.tryParse(json);
   if (parsed == null) {
-    return const LearnedVoiceRecipe(foundBlock: true, error: '配方不完整，或包含不允许学习的工具。');
+    return const LearnedVoiceRecipe(
+      foundBlock: true,
+      error: '这条指令带参数或依赖当前屏幕，不学习；以后仍交给服务器执行。',
+    );
   }
   final spoken = text.trim();
   final useSpoken = spoken.isNotEmpty && normalizeVoiceText(parsed.text) != normalizeVoiceText(spoken);

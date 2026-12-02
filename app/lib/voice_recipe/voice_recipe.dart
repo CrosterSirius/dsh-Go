@@ -1,8 +1,9 @@
 // 语音指令的本地配方：模型只认文本、顺序调用和更新时间。
 //
-// 学习到的配方只允许语义化工具（打开、意图、按键、通知、设置页）；坐标点按、
-// 输入文字和滚动这些依赖当次屏幕的动作一律拒绝，避免把一次偶然的界面状态当成
-// 可重复的路线。这里不依赖 Flutter，便于在纯 Dart 里单测。
+// 学习到的配方只收“无参数或参数稳定”的语义化调用：打开应用、按键、打开固定
+// 设置页。发消息、搜索、输入内容、导航、闹钟、日历、通知这些带人名/号码/文本/
+// 时间参数的调用一律不学，固定交给服务器执行。坐标点按、输入文字和滚动同样拒绝，
+// 避免把一次偶然的界面状态当成可重复的路线。这里不依赖 Flutter，便于纯 Dart 单测。
 
 import 'dart:convert';
 
@@ -10,7 +11,22 @@ import 'dart:convert';
 const int voiceRecipeVersion = 1;
 
 /// 学习配方允许的工具（手机工具名，或设置页别名）。
-const Set<String> learnableVoiceTools = {'open', 'intent', 'key', 'notify', 'settings'};
+const Set<String> learnableVoiceTools = {'open', 'intent', 'key', 'settings'};
+
+/// 每个可学习工具允许的参数键。多出来的参数说明这条命令带了会变的内容
+/// （人名、号码、文本、时间、目的地……），不学习。
+const Map<String, Set<String>> learnableVoiceArgs = {
+  'open': {'app'},
+  'key': {'key'},
+  'settings': {'page', 'app'},
+  'intent': {'kind', 'page', 'app'},
+};
+
+/// `intent` 里只有设置页是稳定参数；其余 kind 都带时间/号码/文本/目的地。
+const Set<String> stableIntentKinds = {'settings'};
+
+/// `key` 的稳定取值。
+const Set<String> stableVoiceKeys = {'home', 'back', 'recents', 'notifications'};
 
 /// 依赖当次屏幕、不能学习的工具。也用来拒绝包含它们的旧配方。
 const Set<String> rejectedVoiceTools = {'tap', 'type', 'tap_xy', 'scroll'};
@@ -61,6 +77,33 @@ class VoiceRecipeCall {
   Map<String, Object?> toJson() => {'name': name, 'args': args};
 }
 
+/// Whether one call is safe to replay from a learned rule. The rule is keyed by
+/// the exact spoken text, but a parameterized call would still be one lucky
+/// screen away from the wrong message/phone number; only calls whose arguments
+/// are a fixed part of the command are learned.
+bool isStableVoiceCall(VoiceRecipeCall call) {
+  final allowed = learnableVoiceArgs[call.name];
+  if (allowed == null) return false;
+  if (!call.args.keys.every(allowed.contains)) return false;
+  switch (call.name) {
+    case 'open':
+      final app = call.args['app'];
+      return app is String && app.trim().isNotEmpty;
+    case 'key':
+      final key = call.args['key'];
+      return key is String && stableVoiceKeys.contains(key);
+    case 'settings':
+      final page = call.args['page'];
+      return page is String && page.trim().isNotEmpty;
+    case 'intent':
+      final kind = call.args['kind'];
+      final page = call.args['page'];
+      return kind is String && stableIntentKinds.contains(kind) && page is String && page.trim().isNotEmpty;
+    default:
+      return false;
+  }
+}
+
 /// 一条可执行的语音配方。
 class VoiceRecipe {
   const VoiceRecipe({required this.text, required this.calls, required this.updatedAt});
@@ -108,7 +151,7 @@ class VoiceRecipe {
       } on FormatException {
         return null;
       }
-      if (rejectedVoiceTools.contains(call.name) || !learnableVoiceTools.contains(call.name)) return null;
+      if (!isStableVoiceCall(call)) return null;
       calls.add(call);
     }
     return VoiceRecipe(text: trimmed, calls: List.unmodifiable(calls), updatedAt: updatedAt);

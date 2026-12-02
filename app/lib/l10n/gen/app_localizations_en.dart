@@ -29983,6 +29983,14 @@ class L10nEn extends L10n {
   String get voiceModelReady => 'Ready';
 
   @override
+  String get voiceModelPrimaryReady => 'Primary model ready';
+
+  @override
+  String voiceModelPrimaryNotReady(String reason) {
+    return 'Primary model not ready · $reason';
+  }
+
+  @override
   String get voiceModelFailed => 'Download failed';
 
   @override
@@ -30198,7 +30206,22 @@ class L10nEn extends L10n {
   String get voiceprintStepNoHeadphones => 'Without headphones';
 
   @override
-  String get voiceprintStepHeadphones => 'With headphones';
+  String get voiceprintStepHeadphones => 'Headphones (wired/Bluetooth)';
+
+  @override
+  String get voiceprintStepDistance => 'Away (1–2 m)';
+
+  @override
+  String get voiceprintStepMask => 'With a mask';
+
+  @override
+  String get voiceprintStepHintHeadphones => 'Wear headphones (wired or Bluetooth) and read at your normal volume.';
+
+  @override
+  String get voiceprintStepHintDistance => 'Put the phone 1–2 m away and read as if calling your assistant.';
+
+  @override
+  String get voiceprintStepHintMask => 'Wear a mask and read at your normal volume.';
 
   @override
   String get voiceprintStart => 'Start recording';
@@ -30239,7 +30262,13 @@ class L10nEn extends L10n {
   String get voiceprintOptional => 'Optional';
 
   @override
+  String get voiceprintOptionalMissing => 'Not recorded (optional)';
+
+  @override
   String get voiceprintSkipBluetooth => 'Skip Bluetooth and save';
+
+  @override
+  String get voiceprintSkipRemaining => 'Skip the rest and save';
 
   @override
   String get voiceprintLowSnr => 'Too noisy; move somewhere quieter and record again.';
