@@ -28545,7 +28545,7 @@ class L10nZh extends L10n {
   String get voiceprintSensitivity => '灵敏度';
 
   @override
-  String get voiceprintSensitivityHint => '宽松 0.5 / 普通 0.65 / 严格 0.75；越严格越不容易放行他人';
+  String get voiceprintSensitivityHint => '宽松 0.5 / 普通 0.65 / 严格 0.75；取最相似的一段，越严格越不容易放行他人';
 
   @override
   String get voiceprintLoose => '宽松';
@@ -28575,7 +28575,7 @@ class L10nZh extends L10n {
   String get voiceprintDeleteTitle => '删除声纹？';
 
   @override
-  String get voiceprintDeleteBody => '删除后不再核对机主声音，三段声纹向量会从本机和 SFTP 备份中移除。';
+  String get voiceprintDeleteBody => '删除后不再核对机主声音，四段声纹向量会从本机和 SFTP 备份中移除。';
 
   @override
   String get voiceprintFooter => '声纹只用于 YOYO 语音指令，不改变唤醒；只存向量，不存录音。';
@@ -28604,7 +28604,7 @@ class L10nZh extends L10n {
   String get voiceprintEnrollTitle => '录入声纹';
 
   @override
-  String get voiceprintEnrollIntro => '分三段录：不戴耳机、戴耳机、蓝牙耳机（可选）；每段 12–15 秒，至少 6 秒。';
+  String get voiceprintEnrollIntro => '分四段录：不戴耳机、耳机（有线/蓝牙）、远距离（1–2 米）、戴口罩；前两段必录，后两段可以稍后补。每段 12–15 秒，至少 6 秒。';
 
   @override
   String get voiceprintPromptPassage => '请朗读：你好悠悠，我是机主。帮我打开微信，看看今天的消息，再导航去公司。今天天气不错，适合出门走走。';

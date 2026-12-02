@@ -30133,7 +30133,7 @@ class L10nEn extends L10n {
   String get voiceprintSensitivity => 'Sensitivity';
 
   @override
-  String get voiceprintSensitivityHint => 'Loose 0.5 / Normal 0.65 / Strict 0.75; stricter keeps others out';
+  String get voiceprintSensitivityHint => 'Loose 0.5 / Normal 0.65 / Strict 0.75; the best-matching clip decides, stricter keeps others out';
 
   @override
   String get voiceprintLoose => 'Loose';
@@ -30164,7 +30164,7 @@ class L10nEn extends L10n {
 
   @override
   String get voiceprintDeleteBody =>
-      'The three embeddings are removed from this phone and the SFTP backup; voice commands are no longer checked.';
+      'The four embeddings are removed from this phone and the SFTP backup; voice commands are no longer checked.';
 
   @override
   String get voiceprintFooter =>
@@ -30196,7 +30196,7 @@ class L10nEn extends L10n {
 
   @override
   String get voiceprintEnrollIntro =>
-      'Three clips: without headphones, with headphones, and an optional Bluetooth headset; 12–15 seconds each, at least 6.';
+      'Four clips: without headphones, with headphones (wired or Bluetooth), 1–2 m away, and with a mask; the first two are required, the last two can be added later. 12–15 seconds each, at least 6.';
 
   @override
   String get voiceprintPromptPassage =>
