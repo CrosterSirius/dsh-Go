@@ -242,7 +242,8 @@ class DrawerSeenController extends Notifier<DrawerSeen> {
     _markViewed();
   }
 
-  List<SessionSummary> get _sessions => ref.read(sessionsProvider).value ?? const [];
+  // 包含被抽屉过滤的固定会话（私人助理），否则它永远不会被标记未读。
+  List<SessionSummary> get _sessions => ref.read(sessionsProvider.notifier).allSessions;
 
   void _seedBaseline() {
     if (!state.loaded || state.baseline != null) return;
@@ -301,7 +302,8 @@ final drawerSeenProvider = NotifierProvider<DrawerSeenController, DrawerSeen>(Dr
 final unreadSessionIdsProvider = Provider<Set<String>>((ref) {
   final seen = ref.watch(drawerSeenProvider);
   if (!seen.loaded || seen.baseline == null) return const {};
-  final sessions = ref.watch(sessionsProvider).value ?? const [];
+  ref.watch(sessionsProvider);
+  final sessions = ref.read(sessionsProvider.notifier).allSessions;
   final current = ref.watch(currentSessionProvider);
   return {
     for (final s in sessions)
