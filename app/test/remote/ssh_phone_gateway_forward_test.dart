@@ -42,6 +42,7 @@ void main() {
     await link.open();
 
     expect(link.status.isConnected, isTrue);
-    expect(transport.remoteForwards, [('127.0.0.1', 8787), ('127.0.0.1', 8788)]);
+    // The gateway forward is refused, so the engine forward is never attempted.
+    expect(transport.remoteForwards, [('127.0.0.1', 8787)]);
   });
 }
