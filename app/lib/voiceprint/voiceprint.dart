@@ -23,7 +23,7 @@ enum VoiceprintSensitivity {
 class VoiceprintSample {
   const VoiceprintSample({required this.kind, required this.embedding, required this.updatedAt});
 
-  /// `speaker` (no headphones) or `headset` (headphones).
+  /// `speaker` (no headphones), `headset` (wired headphones) or `bluetooth`.
   final String kind;
   final List<double> embedding;
   final int updatedAt;
@@ -35,7 +35,10 @@ class VoiceprintSample {
     final kind = value['kind'];
     final updatedAt = value['updatedAt'];
     final raw = value['embedding'];
-    if (kind is! String || (kind != 'speaker' && kind != 'headset') || updatedAt is! int || raw is! List) {
+    if (kind is! String ||
+        (kind != 'speaker' && kind != 'headset' && kind != 'bluetooth') ||
+        updatedAt is! int ||
+        raw is! List) {
       return null;
     }
     if (raw.isEmpty || raw.length > 4096) return null;
@@ -55,6 +58,7 @@ class VoiceprintProfile {
     this.enabled = true,
     this.sensitivity = VoiceprintSensitivity.normal,
     this.samples = const [],
+    this.model = '',
     this.updatedAt = 0,
   });
 
@@ -63,6 +67,11 @@ class VoiceprintProfile {
   final bool enabled;
   final VoiceprintSensitivity sensitivity;
   final List<VoiceprintSample> samples;
+
+  /// File name of the model that produced [samples]. Empty means an S4/CAM++
+  /// profile from before model upgrades; verification then uses the fallback
+  /// so old vectors keep working.
+  final String model;
   final int updatedAt;
 
   bool get enrolled => samples.isNotEmpty;
@@ -71,11 +80,13 @@ class VoiceprintProfile {
     bool? enabled,
     VoiceprintSensitivity? sensitivity,
     List<VoiceprintSample>? samples,
+    String? model,
     int? updatedAt,
   }) => VoiceprintProfile(
     enabled: enabled ?? this.enabled,
     sensitivity: sensitivity ?? this.sensitivity,
     samples: samples ?? this.samples,
+    model: model ?? this.model,
     updatedAt: updatedAt ?? this.updatedAt,
   );
 
@@ -84,6 +95,7 @@ class VoiceprintProfile {
     'enabled': enabled,
     'sensitivity': sensitivity.name,
     'samples': [for (final sample in samples) sample.toJson()],
+    'model': model,
     'updatedAt': updatedAt,
   };
 
@@ -110,17 +122,28 @@ class VoiceprintProfile {
       enabled: value['enabled'] != false,
       sensitivity: VoiceprintSensitivity.parse(value['sensitivity']),
       samples: List.unmodifiable(samples),
+      model: value['model'] is String ? value['model'] as String : '',
       updatedAt: value['updatedAt'] is int ? value['updatedAt'] as int : 0,
     );
   }
 }
 
 class VoiceprintVerdict {
-  const VoiceprintVerdict({required this.owner, this.score, this.threshold});
+  const VoiceprintVerdict({
+    required this.owner,
+    required this.score,
+    required this.threshold,
+    required this.best,
+    required this.average,
+  });
 
   final bool owner;
-  final double? score;
-  final double? threshold;
+
+  /// 0.65 × best + 0.35 × average over the comparable enrolments.
+  final double score;
+  final double threshold;
+  final double best;
+  final double average;
 }
 
 double cosineSimilarity(List<double> a, List<double> b) {
@@ -137,14 +160,33 @@ double cosineSimilarity(List<double> a, List<double> b) {
   return dot / (math.sqrt(na) * math.sqrt(nb));
 }
 
-/// Max similarity over the enrolled clips. No samples means the gate is not
-/// armed; the caller must decide whether that means pass or unavailable.
+/// Combines the best and the average similarity over all comparable enrolled
+/// clips: 0.65 × best + 0.35 × average. Mismatched dimensions (an older model
+/// or a corrupt sample) are skipped rather than counted as zero; with no
+/// comparable sample the score is 0. No samples means the gate is not armed.
 VoiceprintVerdict matchVoiceprint(VoiceprintProfile profile, Float32List embedding) {
   final threshold = profile.sensitivity.threshold;
-  var best = 0.0;
+  final scores = <double>[];
   for (final sample in profile.samples) {
-    final score = cosineSimilarity(sample.embedding, embedding);
-    if (score > best) best = score;
+    if (sample.embedding.length != embedding.length) continue;
+    scores.add(cosineSimilarity(sample.embedding, embedding));
   }
-  return VoiceprintVerdict(owner: best >= threshold, score: best, threshold: threshold);
+  if (scores.isEmpty) {
+    return VoiceprintVerdict(owner: false, score: 0, threshold: threshold, best: 0, average: 0);
+  }
+  var best = scores.first;
+  var sum = 0.0;
+  for (final score in scores) {
+    if (score > best) best = score;
+    sum += score;
+  }
+  final average = sum / scores.length;
+  final weighted = 0.65 * best + 0.35 * average;
+  return VoiceprintVerdict(
+    owner: weighted >= threshold,
+    score: weighted,
+    threshold: threshold,
+    best: best,
+    average: average,
+  );
 }

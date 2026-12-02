@@ -27,9 +27,39 @@ void main() {
     );
     final match = matchVoiceprint(profile, Float32List.fromList([0.2, 0.9, 0.1]));
     expect(match.owner, isTrue);
-    expect(match.score, greaterThan(match.threshold!));
+    expect(match.score, greaterThan(match.threshold));
+    expect(match.best, greaterThanOrEqualTo(match.average));
     final other = matchVoiceprint(profile, Float32List.fromList([0, 0, 1]));
     expect(other.owner, isFalse);
+  });
+
+  test('three clips combine max and average with 0.65/0.35 weights', () {
+    final profile = VoiceprintProfile(
+      samples: const [
+        VoiceprintSample(kind: 'speaker', embedding: [1, 0], updatedAt: 1),
+        VoiceprintSample(kind: 'headset', embedding: [0.8, 0.6], updatedAt: 1),
+        VoiceprintSample(kind: 'bluetooth', embedding: [0, 1], updatedAt: 1),
+      ],
+      updatedAt: 2,
+    );
+    final match = matchVoiceprint(profile, Float32List.fromList([1, 0]));
+    expect(match.best, closeTo(1, 1e-9));
+    expect(match.average, closeTo((1 + 0.8 + 0) / 3, 1e-6));
+    expect(match.score, closeTo(0.65 * 1 + 0.35 * (1.8 / 3), 1e-6));
+    expect(match.owner, isTrue);
+  });
+
+  test('different embedding dimensions are skipped, not scored as zero', () {
+    final profile = VoiceprintProfile(
+      samples: const [
+        VoiceprintSample(kind: 'speaker', embedding: [1, 0], updatedAt: 1),
+        VoiceprintSample(kind: 'headset', embedding: [1, 0, 0], updatedAt: 1),
+      ],
+      updatedAt: 2,
+    );
+    final match = matchVoiceprint(profile, Float32List.fromList([1, 0]));
+    expect(match.best, closeTo(1, 1e-9));
+    expect(match.average, closeTo(1, 1e-9));
   });
 
   test('profile JSON carries vectors and settings, never audio', () {
@@ -39,6 +69,7 @@ void main() {
       samples: const [
         VoiceprintSample(kind: 'speaker', embedding: [0.1, 0.2], updatedAt: 3),
       ],
+      model: 'model.onnx',
       updatedAt: 4,
     );
     final json = profile.encode();
@@ -49,6 +80,7 @@ void main() {
     expect(again.enabled, isFalse);
     expect(again.sensitivity, VoiceprintSensitivity.strict);
     expect(again.samples.single.embedding, [0.1, 0.2]);
+    expect(again.model, 'model.onnx');
   });
 
   test('invalid samples are dropped instead of guessing', () {

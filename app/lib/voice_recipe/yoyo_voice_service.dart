@@ -176,6 +176,10 @@ class YoyoVoiceService {
         _panel('声纹校验不可用，已忽略', detail: '声纹模型未下载或无法读取；到 设置 → 语音 → 声纹 重新下载。', phase: 'error');
         return;
       }
+      if (voice.decision == VoiceprintDecision.tooShort) {
+        _panel('说得太短，请重说', detail: '声纹至少需要 1.2 秒的语音，这次没有识别。', phase: 'error');
+        return;
+      }
     } on Object {
       if (run != _run) return;
       _panel('声纹校验失败，已忽略', detail: '到 设置 → 语音 → 声纹 检查声纹。', phase: 'error');

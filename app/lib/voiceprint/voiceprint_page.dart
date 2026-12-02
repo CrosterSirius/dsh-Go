@@ -1,4 +1,4 @@
-// 设置 › 语音 › 声纹: the switch, sensitivity, the two enrolled clips, and the
+// 设置 › 语音 › 声纹: the switch, sensitivity, the enrolled clips, and the
 // on-demand speaker model. Recording itself is on the enrolment page.
 
 import 'dart:async';
@@ -39,6 +39,7 @@ class _VoiceprintPageState extends ConsumerState<VoiceprintPage> {
     final profile = state.profile;
     final savedSpeaker = profile.samples.where((s) => s.kind == 'speaker').isNotEmpty;
     final savedHeadset = profile.samples.where((s) => s.kind == 'headset').isNotEmpty;
+    final savedBluetooth = profile.samples.where((s) => s.kind == 'bluetooth').isNotEmpty;
     return AppPage.list(
       title: l10n.voiceprintTitle,
       children: [
@@ -62,6 +63,11 @@ class _VoiceprintPageState extends ConsumerState<VoiceprintPage> {
               key: const ValueKey('voiceprint-headphones'),
               title: l10n.voiceprintStepHeadphones,
               value: Text(savedHeadset ? l10n.voiceprintEnrolled : l10n.voiceprintSampleMissing),
+            ),
+            SettingsTile(
+              key: const ValueKey('voiceprint-bluetooth'),
+              title: l10n.voiceprintStepBluetooth,
+              value: Text(savedBluetooth ? l10n.voiceprintEnrolled : l10n.voiceprintOptional),
             ),
             SettingsTile(
               key: const ValueKey('voiceprint-enroll'),

@@ -58,6 +58,7 @@ class VoiceprintController extends Notifier<VoiceprintState> {
   late final SpeakerModelStore _model = SpeakerModelStore(support: getApplicationSupportDirectory);
   late final SpeakerEmbedder _embedder = SpeakerEmbedder(model: _model);
   int _generation = 0;
+  String? _modelUsed;
   late Future<void> _loaded;
 
   @override
@@ -108,7 +109,7 @@ class VoiceprintController extends Notifier<VoiceprintState> {
 
   Future<void> ensureModel() async {
     await _loaded;
-    if (state.model == VoiceprintModelStatus.ready || state.model == VoiceprintModelStatus.downloading) return;
+    if (state.model == VoiceprintModelStatus.downloading) return;
     final generation = _generation;
     state = state.copyWith(model: VoiceprintModelStatus.downloading, done: 0, clearError: true);
     try {
@@ -130,21 +131,32 @@ class VoiceprintController extends Notifier<VoiceprintState> {
     await ensureModel();
     if (state.model != VoiceprintModelStatus.ready) return null;
     try {
-      return await _embedder.embedWav(wav);
+      final embedding = await _embedder.embedWav(wav);
+      if (embedding != null) {
+        final path = await _model.installed();
+        if (path != null) _modelUsed = SpeakerModelStore.nameOfPath(path);
+      }
+      return embedding;
     } catch (error) {
       state = state.copyWith(error: error);
       return null;
     }
   }
 
-  Future<bool> saveEnrollment(Float32List speaker, Float32List headset) async {
+  /// [clips] are (kind, embedding): speaker, headset and optionally bluetooth.
+  Future<bool> saveEnrollment(List<(String, Float32List)> clips) async {
     await _loaded;
+    if (clips.length < 2 || !clips.any((c) => c.$1 == 'speaker') || !clips.any((c) => c.$1 == 'headset')) {
+      state = state.copyWith(error: StateError('incomplete voiceprint enrolment'));
+      return false;
+    }
     final now = _now();
     final profile = (await _store.load()).copyWith(
       samples: [
-        VoiceprintSample(kind: 'speaker', embedding: speaker.toList(growable: false), updatedAt: now),
-        VoiceprintSample(kind: 'headset', embedding: headset.toList(growable: false), updatedAt: now),
+        for (final (kind, embedding) in clips)
+          VoiceprintSample(kind: kind, embedding: embedding.toList(growable: false), updatedAt: now),
       ],
+      model: _modelUsed ?? SpeakerModelStore.primary.name,
       updatedAt: now,
     );
     try {

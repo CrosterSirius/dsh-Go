@@ -1,5 +1,6 @@
-// Two guided clips (no headphones, then headphones), 8–10 seconds each. The
-// WAV is embedded immediately and dropped; only the two embeddings are saved.
+// Three guided clips: no headphones, wired headphones, and an optional
+// Bluetooth headset. Each is 12–15 seconds (a hard 6 s/SNR gate rejects bad
+// ones); the WAV is denoised, embedded and dropped. Only vectors are saved.
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -12,6 +13,7 @@ import '../ui/chat/voice/voice_bridge.dart';
 import '../ui/settings/settings_widgets.dart';
 import '../ui/shell/page_frame.dart';
 import 'voiceprint_controller.dart';
+import 'voiceprint_quality.dart';
 
 class VoiceprintEnrollPage extends ConsumerStatefulWidget {
   const VoiceprintEnrollPage({super.key});
@@ -21,19 +23,21 @@ class VoiceprintEnrollPage extends ConsumerStatefulWidget {
 }
 
 class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
-  static const _maxSeconds = 10;
-  static const _minSeconds = 8.0;
+  static const _maxSeconds = 15;
+  static const _kinds = ['speaker', 'headset', 'bluetooth'];
 
   final _bridge = MethodChannelVoiceBridge();
+  final _clips = <String, Float32List>{};
   StreamSubscription<VoiceEvent>? _events;
   Timer? _timer;
-  Float32List? _speaker;
   int _step = 0;
   bool _recording = false;
   bool _busy = false;
   bool _stopping = false;
   double _seconds = 0;
   String? _error;
+
+  String get _kind => _kinds[_step];
 
   @override
   void dispose() {
@@ -47,7 +51,12 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = ref.watch(voiceprintProvider);
-    final stepTitle = _step == 0 ? l10n.voiceprintStepNoHeadphones : l10n.voiceprintStepHeadphones;
+    final stepTitle = switch (_step) {
+      0 => l10n.voiceprintStepNoHeadphones,
+      1 => l10n.voiceprintStepHeadphones,
+      _ => l10n.voiceprintStepBluetooth,
+    };
+    final optional = _step == 2;
     return AppPage.list(
       title: l10n.voiceprintEnrollTitle,
       children: [
@@ -65,11 +74,15 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
         ),
         SettingsSection(
           children: [
-            if (_step == 1 && _speaker != null)
+            if (_clips.containsKey('speaker'))
               SettingsTile(title: l10n.voiceprintStepNoHeadphones, value: Text(l10n.voiceprintEnrolled)),
+            if (_clips.containsKey('headset'))
+              SettingsTile(title: l10n.voiceprintStepHeadphones, value: Text(l10n.voiceprintEnrolled)),
+            if (_clips.containsKey('bluetooth'))
+              SettingsTile(title: l10n.voiceprintStepBluetooth, value: Text(l10n.voiceprintEnrolled)),
             SettingsTile(
               key: const ValueKey('voiceprint-recording-step'),
-              title: stepTitle,
+              title: optional ? '$stepTitle · ${l10n.voiceprintOptional}' : stepTitle,
               value: Text(_recording ? l10n.voiceprintRecording(_seconds.floor()) : ''),
             ),
           ],
@@ -114,6 +127,15 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
             ),
           ),
         ),
+        if (optional && !_recording && !_busy && _clips.length >= 2)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: OutlinedButton(
+              key: const ValueKey('voiceprint-skip-bluetooth'),
+              onPressed: () => unawaited(_saveAndExit()),
+              child: Text(l10n.voiceprintSkipBluetooth),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           child: TextButton(
@@ -132,9 +154,9 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
     });
     try {
       final controller = ref.read(voiceprintProvider.notifier);
-      if (ref.read(voiceprintProvider).model != VoiceprintModelStatus.ready) {
-        await controller.ensureModel();
-      }
+      // Always look for the stronger model; an existing CAM++ file is only a
+      // fallback for this new enrolment.
+      await controller.ensureModel();
       if (!mounted) return;
       if (ref.read(voiceprintProvider).model != VoiceprintModelStatus.ready) {
         setState(() => _error = context.l10n.voiceprintModelFailed);
@@ -202,17 +224,21 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
       setState(() => _busy = false);
       return;
     }
-    if (wav == null || wav.length < 44) {
+    if (wav == null) {
       setState(() {
         _error = context.l10n.voiceprintRecordingFailed;
         _busy = false;
       });
       return;
     }
-    final seconds = (wav.length - 44) / (16000 * 2);
-    if (seconds < _minSeconds) {
+    final quality = checkVoiceprintQuality(wav);
+    if (!quality.ok) {
       setState(() {
-        _error = context.l10n.voiceprintTooShort;
+        _error = switch (quality.issue) {
+          VoiceprintQualityIssue.tooShort => context.l10n.voiceprintTooShort,
+          VoiceprintQualityIssue.silent || VoiceprintQualityIssue.lowSnr => context.l10n.voiceprintLowSnr,
+          VoiceprintQualityIssue.badFormat || VoiceprintQualityIssue.ok => context.l10n.voiceprintRecordingFailed,
+        };
         _busy = false;
       });
       return;
@@ -227,16 +253,27 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
       });
       return;
     }
-    if (_step == 0) {
-      _speaker = embedding;
+    _clips[_kind] = embedding;
+    if (_step < _kinds.length - 1) {
       setState(() {
-        _step = 1;
+        _step++;
         _busy = false;
         _seconds = 0;
       });
       return;
     }
-    final saved = await ref.read(voiceprintProvider.notifier).saveEnrollment(_speaker!, embedding);
+    await _saveAndExit();
+  }
+
+  Future<void> _saveAndExit() async {
+    if (_clips.length < 2) return;
+    setState(() => _busy = true);
+    final clips = <(String, Float32List)>[];
+    for (final kind in _kinds) {
+      final embedding = _clips[kind];
+      if (embedding != null) clips.add((kind, embedding));
+    }
+    final saved = await ref.read(voiceprintProvider.notifier).saveEnrollment(clips);
     if (!mounted) return;
     if (!saved) {
       setState(() {

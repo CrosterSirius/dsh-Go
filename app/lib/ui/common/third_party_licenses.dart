@@ -76,7 +76,8 @@ const _inTheApk = <LicenseEntry>[
   LicenseEntryWithLineBreaks(<String>['ONNX Runtime'], _onnxRuntimeMit),
   // Speech models bundled as assets (app/android/app/src/main/assets/speech).
   LicenseEntryWithLineBreaks(<String>['Silero VAD'], _sileroMit),
-  LicenseEntryWithLineBreaks(<String>['3D-Speaker CAM++'], _speakerModelNotice + _apache2),
+  LicenseEntryWithLineBreaks(<String>['3D-Speaker ERes2NetV2 / CAM++'], _speakerModelNotice + _apache2),
+  LicenseEntryWithLineBreaks(<String>['GTCRN speech denoiser'], _gtcrnMit),
   LicenseEntryWithLineBreaks(<String>['smart-turn'], _smartTurnBsd2),
   // Native launcher built from source (runtime/tawcroot/build.py).
   LicenseEntryWithLineBreaks(<String>['tawcroot (tawc)'], _tawcMit),
@@ -212,15 +213,24 @@ Copyright (c) 2020-present Silero Team
 
 $_mitTerms''';
 
-/// 3D-Speaker CAM++ speaker-embedding model, downloaded on demand.
+/// 3D-Speaker ERes2NetV2 (primary) and CAM++ (fallback), downloaded on demand.
 const _speakerModelNotice = '''
-3D-Speaker CAM++ speaker-embedding model
-3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx
+3D-Speaker speaker-embedding models
+3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx
+3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx (fallback)
 Published by the 3D-Speaker project; distributed in
 csukuangfj/speaker-embedding-models on Hugging Face.
 https://huggingface.co/csukuangfj/speaker-embedding-models
 The model card declares Apache-2.0.
 ''';
+
+/// GTCRN speech denoiser (gtcrn_simple.onnx), downloaded on demand.
+const _gtcrnMit = '''
+MIT License
+
+Copyright (c) 2024 GTCRN authors
+
+$_mitTerms''';
 
 /// smart-turn v3.2 (`smart-turn-v3.2-cpu.onnx`), Pipecat.
 const _smartTurnBsd2 = r'''

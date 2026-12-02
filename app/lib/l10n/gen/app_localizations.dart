@@ -52050,228 +52050,6 @@ abstract class L10n {
   /// **'例如 whisper-1、FunAudioLLM/SenseVoiceSmall'**
   String get voiceCloudModelHelper;
 
-  /// No description provided for @voiceprintTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'声纹'**
-  String get voiceprintTitle;
-
-  /// No description provided for @voiceprintEnabled.
-  ///
-  /// In zh, this message translates to:
-  /// **'启用声纹校验'**
-  String get voiceprintEnabled;
-
-  /// No description provided for @voiceprintEnabledHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'指令前核对是否机主；关闭后不再过滤'**
-  String get voiceprintEnabledHint;
-
-  /// No description provided for @voiceprintSensitivity.
-  ///
-  /// In zh, this message translates to:
-  /// **'灵敏度'**
-  String get voiceprintSensitivity;
-
-  /// No description provided for @voiceprintSensitivityHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'宽松 0.5 / 普通 0.65 / 严格 0.75；越严格越不容易放行他人'**
-  String get voiceprintSensitivityHint;
-
-  /// No description provided for @voiceprintLoose.
-  ///
-  /// In zh, this message translates to:
-  /// **'宽松'**
-  String get voiceprintLoose;
-
-  /// No description provided for @voiceprintNormal.
-  ///
-  /// In zh, this message translates to:
-  /// **'普通'**
-  String get voiceprintNormal;
-
-  /// No description provided for @voiceprintStrict.
-  ///
-  /// In zh, this message translates to:
-  /// **'严格'**
-  String get voiceprintStrict;
-
-  /// No description provided for @voiceprintEnrolled.
-  ///
-  /// In zh, this message translates to:
-  /// **'已录入'**
-  String get voiceprintEnrolled;
-
-  /// No description provided for @voiceprintNotEnrolled.
-  ///
-  /// In zh, this message translates to:
-  /// **'未录入'**
-  String get voiceprintNotEnrolled;
-
-  /// No description provided for @voiceprintEnroll.
-  ///
-  /// In zh, this message translates to:
-  /// **'录入我声音'**
-  String get voiceprintEnroll;
-
-  /// No description provided for @voiceprintReenroll.
-  ///
-  /// In zh, this message translates to:
-  /// **'重新录入'**
-  String get voiceprintReenroll;
-
-  /// No description provided for @voiceprintDelete.
-  ///
-  /// In zh, this message translates to:
-  /// **'删除声纹'**
-  String get voiceprintDelete;
-
-  /// No description provided for @voiceprintDeleteTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'删除声纹？'**
-  String get voiceprintDeleteTitle;
-
-  /// No description provided for @voiceprintDeleteBody.
-  ///
-  /// In zh, this message translates to:
-  /// **'删除后不再核对机主声音，两段声纹向量会从本机和 SFTP 备份中移除。'**
-  String get voiceprintDeleteBody;
-
-  /// No description provided for @voiceprintFooter.
-  ///
-  /// In zh, this message translates to:
-  /// **'声纹只用于 YOYO 语音指令，不改变唤醒；只存向量，不存录音。'**
-  String get voiceprintFooter;
-
-  /// No description provided for @voiceprintModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'声纹模型'**
-  String get voiceprintModel;
-
-  /// No description provided for @voiceprintModelHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'首次使用需下载约 27 MB；只处理本机声纹。'**
-  String get voiceprintModelHint;
-
-  /// No description provided for @voiceprintModelDownload.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载'**
-  String get voiceprintModelDownload;
-
-  /// No description provided for @voiceprintModelDownloading.
-  ///
-  /// In zh, this message translates to:
-  /// **'正在下载声纹模型 {percent}%'**
-  String voiceprintModelDownloading(int percent);
-
-  /// No description provided for @voiceprintModelReady.
-  ///
-  /// In zh, this message translates to:
-  /// **'已就绪'**
-  String get voiceprintModelReady;
-
-  /// No description provided for @voiceprintModelFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载失败'**
-  String get voiceprintModelFailed;
-
-  /// No description provided for @voiceprintEnrollTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'录入声纹'**
-  String get voiceprintEnrollTitle;
-
-  /// No description provided for @voiceprintEnrollIntro.
-  ///
-  /// In zh, this message translates to:
-  /// **'分两段录：先不戴耳机，再戴耳机；每段保持 8–10 秒。'**
-  String get voiceprintEnrollIntro;
-
-  /// No description provided for @voiceprintPromptPassage.
-  ///
-  /// In zh, this message translates to:
-  /// **'请朗读：你好悠悠，我是机主。帮我打开微信，看看今天的消息，再导航去公司。今天天气不错，适合出门走走。'**
-  String get voiceprintPromptPassage;
-
-  /// No description provided for @voiceprintStepNoHeadphones.
-  ///
-  /// In zh, this message translates to:
-  /// **'不戴耳机'**
-  String get voiceprintStepNoHeadphones;
-
-  /// No description provided for @voiceprintStepHeadphones.
-  ///
-  /// In zh, this message translates to:
-  /// **'戴耳机'**
-  String get voiceprintStepHeadphones;
-
-  /// No description provided for @voiceprintStart.
-  ///
-  /// In zh, this message translates to:
-  /// **'开始录音'**
-  String get voiceprintStart;
-
-  /// No description provided for @voiceprintStop.
-  ///
-  /// In zh, this message translates to:
-  /// **'停止录音'**
-  String get voiceprintStop;
-
-  /// No description provided for @voiceprintRecording.
-  ///
-  /// In zh, this message translates to:
-  /// **'正在录音… {seconds} 秒'**
-  String voiceprintRecording(int seconds);
-
-  /// No description provided for @voiceprintTooShort.
-  ///
-  /// In zh, this message translates to:
-  /// **'太短了，请录满 8 秒。'**
-  String get voiceprintTooShort;
-
-  /// No description provided for @voiceprintRecordingFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'录音失败，请重试。'**
-  String get voiceprintRecordingFailed;
-
-  /// No description provided for @voiceprintEmbedding.
-  ///
-  /// In zh, this message translates to:
-  /// **'正在计算声纹…'**
-  String get voiceprintEmbedding;
-
-  /// No description provided for @voiceprintSaved.
-  ///
-  /// In zh, this message translates to:
-  /// **'声纹已保存'**
-  String get voiceprintSaved;
-
-  /// No description provided for @voiceprintNeedPermission.
-  ///
-  /// In zh, this message translates to:
-  /// **'需要麦克风权限'**
-  String get voiceprintNeedPermission;
-
-  /// No description provided for @voiceprintSampleMissing.
-  ///
-  /// In zh, this message translates to:
-  /// **'这一段还没录'**
-  String get voiceprintSampleMissing;
-
-  /// No description provided for @voiceprintEnrollCancel.
-  ///
-  /// In zh, this message translates to:
-  /// **'取消'**
-  String get voiceprintEnrollCancel;
-
   /// No description provided for @voiceScribeReadFailed.
   ///
   /// In zh, this message translates to:
@@ -54869,6 +54647,126 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'操作未完成，请查看本机引擎状态和日志。已切换的模式可在本页确认。'**
   String get workspaceRecoveryFailed;
+
+  /// No description provided for @voiceprintTitle.
+  String get voiceprintTitle;
+
+  /// No description provided for @voiceprintEnabled.
+  String get voiceprintEnabled;
+
+  /// No description provided for @voiceprintEnabledHint.
+  String get voiceprintEnabledHint;
+
+  /// No description provided for @voiceprintSensitivity.
+  String get voiceprintSensitivity;
+
+  /// No description provided for @voiceprintSensitivityHint.
+  String get voiceprintSensitivityHint;
+
+  /// No description provided for @voiceprintLoose.
+  String get voiceprintLoose;
+
+  /// No description provided for @voiceprintNormal.
+  String get voiceprintNormal;
+
+  /// No description provided for @voiceprintStrict.
+  String get voiceprintStrict;
+
+  /// No description provided for @voiceprintEnrolled.
+  String get voiceprintEnrolled;
+
+  /// No description provided for @voiceprintNotEnrolled.
+  String get voiceprintNotEnrolled;
+
+  /// No description provided for @voiceprintEnroll.
+  String get voiceprintEnroll;
+
+  /// No description provided for @voiceprintReenroll.
+  String get voiceprintReenroll;
+
+  /// No description provided for @voiceprintDelete.
+  String get voiceprintDelete;
+
+  /// No description provided for @voiceprintDeleteTitle.
+  String get voiceprintDeleteTitle;
+
+  /// No description provided for @voiceprintDeleteBody.
+  String get voiceprintDeleteBody;
+
+  /// No description provided for @voiceprintFooter.
+  String get voiceprintFooter;
+
+  /// No description provided for @voiceprintModel.
+  String get voiceprintModel;
+
+  /// No description provided for @voiceprintModelHint.
+  String get voiceprintModelHint;
+
+  /// No description provided for @voiceprintModelDownload.
+  String get voiceprintModelDownload;
+
+  /// No description provided for @voiceprintModelDownloading.
+  String voiceprintModelDownloading(int percent);
+
+  /// No description provided for @voiceprintModelReady.
+  String get voiceprintModelReady;
+
+  /// No description provided for @voiceprintModelFailed.
+  String get voiceprintModelFailed;
+
+  /// No description provided for @voiceprintEnrollTitle.
+  String get voiceprintEnrollTitle;
+
+  /// No description provided for @voiceprintEnrollIntro.
+  String get voiceprintEnrollIntro;
+
+  /// No description provided for @voiceprintStepNoHeadphones.
+  String get voiceprintStepNoHeadphones;
+
+  /// No description provided for @voiceprintStepHeadphones.
+  String get voiceprintStepHeadphones;
+
+  /// No description provided for @voiceprintStart.
+  String get voiceprintStart;
+
+  /// No description provided for @voiceprintStop.
+  String get voiceprintStop;
+
+  /// No description provided for @voiceprintRecording.
+  String voiceprintRecording(int seconds);
+
+  /// No description provided for @voiceprintTooShort.
+  String get voiceprintTooShort;
+
+  /// No description provided for @voiceprintRecordingFailed.
+  String get voiceprintRecordingFailed;
+
+  /// No description provided for @voiceprintEmbedding.
+  String get voiceprintEmbedding;
+
+  /// No description provided for @voiceprintSaved.
+  String get voiceprintSaved;
+
+  /// No description provided for @voiceprintNeedPermission.
+  String get voiceprintNeedPermission;
+
+  /// No description provided for @voiceprintSampleMissing.
+  String get voiceprintSampleMissing;
+
+  /// No description provided for @voiceprintEnrollCancel.
+  String get voiceprintEnrollCancel;
+
+  /// No description provided for @voiceprintStepBluetooth.
+  String get voiceprintStepBluetooth;
+
+  /// No description provided for @voiceprintOptional.
+  String get voiceprintOptional;
+
+  /// No description provided for @voiceprintSkipBluetooth.
+  String get voiceprintSkipBluetooth;
+
+  /// No description provided for @voiceprintLowSnr.
+  String get voiceprintLowSnr;
 }
 
 class _L10nDelegate extends LocalizationsDelegate<L10n> {
