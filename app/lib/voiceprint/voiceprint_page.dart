@@ -31,6 +31,13 @@ class _VoiceprintPageState extends ConsumerState<VoiceprintPage> {
     });
   }
 
+  Future<void> _record(BuildContext context, String kind) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => VoiceprintEnrollPage(onlyKind: kind)),
+    );
+    if (mounted) unawaited(ref.read(voiceprintProvider.notifier).refresh());
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -54,21 +61,25 @@ class _VoiceprintPageState extends ConsumerState<VoiceprintPage> {
             ),
             SettingsTile(
               key: const ValueKey('voiceprint-no-headphones'),
+              onTap: state.loading ? null : () => _record(context, 'speaker'),
               title: l10n.voiceprintStepNoHeadphones,
               value: Text(saved.contains('speaker') ? l10n.voiceprintEnrolled : l10n.voiceprintSampleMissing),
             ),
             SettingsTile(
               key: const ValueKey('voiceprint-headphones'),
+              onTap: state.loading ? null : () => _record(context, 'headset'),
               title: l10n.voiceprintStepHeadphones,
               value: Text(saved.contains('headset') ? l10n.voiceprintEnrolled : l10n.voiceprintSampleMissing),
             ),
             SettingsTile(
               key: const ValueKey('voiceprint-distance'),
+              onTap: state.loading ? null : () => _record(context, 'distance'),
               title: l10n.voiceprintStepDistance,
               value: Text(saved.contains('distance') ? l10n.voiceprintEnrolled : l10n.voiceprintOptionalMissing),
             ),
             SettingsTile(
               key: const ValueKey('voiceprint-mask'),
+              onTap: state.loading ? null : () => _record(context, 'mask'),
               title: l10n.voiceprintStepMask,
               value: Text(saved.contains('mask') ? l10n.voiceprintEnrolled : l10n.voiceprintOptionalMissing),
             ),

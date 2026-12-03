@@ -18,7 +18,10 @@ import 'voiceprint_controller.dart';
 import 'voiceprint_quality.dart';
 
 class VoiceprintEnrollPage extends ConsumerStatefulWidget {
-  const VoiceprintEnrollPage({super.key});
+  const VoiceprintEnrollPage({super.key, this.onlyKind});
+
+  /// When set, only this condition is recorded and the other vectors stay.
+  final String? onlyKind;
 
   @override
   ConsumerState<VoiceprintEnrollPage> createState() => _VoiceprintEnrollPageState();
@@ -26,7 +29,7 @@ class VoiceprintEnrollPage extends ConsumerStatefulWidget {
 
 class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
   static const _maxSeconds = 15;
-  static const _kinds = VoiceprintSample.order;
+  List<String> get _kinds => widget.onlyKind == null ? VoiceprintSample.order : [widget.onlyKind!];
 
   final _bridge = MethodChannelVoiceBridge();
   final _clips = <String, Float32List>{};
@@ -283,14 +286,16 @@ class _VoiceprintEnrollPageState extends ConsumerState<VoiceprintEnrollPage> {
   }
 
   Future<void> _saveAndExit() async {
-    if (_clips.length < 2) return;
+    if (widget.onlyKind == null && _clips.length < 2) return;
     setState(() => _busy = true);
     final clips = <(String, Float32List)>[];
     for (final kind in _kinds) {
       final embedding = _clips[kind];
       if (embedding != null) clips.add((kind, embedding));
     }
-    final saved = await ref.read(voiceprintProvider.notifier).saveEnrollment(clips);
+    final saved = widget.onlyKind == null
+        ? await ref.read(voiceprintProvider.notifier).saveEnrollment(clips)
+        : await ref.read(voiceprintProvider.notifier).saveSample(widget.onlyKind!, clips.single.$2);
     if (!mounted) return;
     if (!saved) {
       setState(() {

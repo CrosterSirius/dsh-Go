@@ -183,6 +183,31 @@ class VoiceprintController extends Notifier<VoiceprintState> {
     }
   }
 
+  /// Adds or replaces one condition's vector, keeping every other sample.
+  Future<bool> saveSample(String kind, Float32List embedding) async {
+    await _loaded;
+    if (!VoiceprintSample.kinds.contains(kind)) return false;
+    final now = _now();
+    final current = await _store.load();
+    final samples = <VoiceprintSample>[
+      for (final sample in current.samples)
+        if (sample.kind != kind) sample,
+      VoiceprintSample(kind: kind, embedding: embedding.toList(growable: false), updatedAt: now),
+    ]..sort((a, b) => VoiceprintSample.order.indexOf(a.kind).compareTo(VoiceprintSample.order.indexOf(b.kind)));
+    final profile = current.copyWith(
+      samples: samples,
+      model: _modelUsed ?? current.model,
+      updatedAt: now,
+    );
+    try {
+      await _save(profile);
+      return true;
+    } catch (error) {
+      state = state.copyWith(error: error);
+      return false;
+    }
+  }
+
   Future<void> _save(VoiceprintProfile profile) async {
     await _store.save(profile);
     state = state.copyWith(profile: profile);
