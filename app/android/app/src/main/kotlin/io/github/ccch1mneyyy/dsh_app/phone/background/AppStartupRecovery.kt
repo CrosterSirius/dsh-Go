@@ -46,16 +46,8 @@ internal object AppStartupRecovery {
             return
         }
         try {
-            val keep = control.background.startupKeep()
-            val prefs = app.getSharedPreferences("dsh_phone", Context.MODE_PRIVATE)
-            val wantedMode = prefs.getString("dnd_auto_mode", null)
-            if (!keep.connected && prefs.getBoolean("dnd_auto_restore", false) && wantedMode != null) {
-                writeLog("DND", "retry connect mode=$wantedMode")
-                control.background.setBackgroundMode(wantedMode)
-            } else if (!keep.connected && keep.savedMode != null) {
-                writeLog("DND", "retry connect mode=${keep.savedMode}")
-                control.background.setBackgroundMode(keep.savedMode!!)
-            }
+            // 不打扰的自动恢复由 PhoneControl.ensureDndAutoRestore 串行重试：
+            // 这里直接 setBackgroundMode 会和同一时刻的 Android shell 绑定抢通道。
             val shell = control.shell.startupSnapshot()
             if (shell.enabled && !shell.connected) {
                 writeLog("SHIZUKU", "retry android shell connect")
