@@ -332,12 +332,15 @@ class WechatSend(
             // 只在仍确认 ChattingUI 时按一次 BACK 收键盘；未确认就不按，避免退出会话。
             append("if dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$CHATTING_UI'; then\n")
             append("  input keyevent 4\n")
-            append("fi")
+            append("fi\n")
+            // 独立进程里延时回前台：App 在微信前台时可能已被系统冻结，
+            // 这段由 Shizuku 的 shell 进程执行，不依赖 App 还能不能跑。
+            append("setsid sh -c 'sleep 4; monkey -p $DSH_PACKAGE -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1' >/dev/null 2>&1 &\n")
         }
 
         /** 用 am start 把 DSH Go 切回前台；实现方负责 sleep(RETURN_DELAY_MS)。 */
         internal fun returnCommand(): String =
-            "am start -n $DSH_PACKAGE/.MainActivity -f 0x34000000"
+            "am start -n $DSH_PACKAGE/.LauncherMist -f 0x34000000 || am start -n $DSH_PACKAGE/.MainActivity -f 0x34000000"
 
         internal fun shellResult(result: Map<String, Any?>): WechatShellResult {
             val started = result["started"] == true
