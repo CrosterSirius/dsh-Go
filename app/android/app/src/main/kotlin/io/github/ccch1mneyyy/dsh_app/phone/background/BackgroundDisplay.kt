@@ -752,6 +752,13 @@ class BackgroundDisplay internal constructor(
             overflow = if (detailed) response.getInt(Proto.ELEMENT_OVERFLOW, 0) else 0,
             detailed = detailed,
             treeComplete = if (response.containsKey(Proto.TREE_COMPLETE)) response.getBoolean(Proto.TREE_COMPLETE) else null) + switched
+        // Coordinate observation already knows the frame; carries the very size tools need
+        // even when no PNG is attached (wechat_send scales its baseline taps by it).
+        val frameWidth = response.get(Proto.COORDINATE_WIDTH)
+        val frameHeight = response.get(Proto.COORDINATE_HEIGHT)
+        if (frameWidth is Int && frameHeight is Int && frameWidth > 0 && frameHeight > 0) {
+            text += "\n截图像素 ${frameWidth}×${frameHeight}"
+        }
         if (response.getBoolean(Proto.IMAGE_OMITTED)) {
             // l10n:keep agent screen protocol
             text += "\n（本页含敏感输入或控件树未完整读取，已省略截图；可继续使用已脱敏的文字信息）"
