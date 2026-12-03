@@ -46,11 +46,13 @@ class PhoneGatewayServer(
             }
         } catch (e: Exception) {
             log("[dsh-app] phone gateway: cannot listen on 127.0.0.1:$port (${e.message})")
+            io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("GW", "cannot listen: ${e.message}")
             return null
         }
         listener = socket
         thread(name = "dsh-phone-gateway-accept", isDaemon = true) { accept(socket) }
         log("[dsh-app] phone gateway listening on 127.0.0.1:${socket.localPort}")
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("GW", "listening on ${socket.localPort}")
         return socket.localPort
     }
 

@@ -236,6 +236,18 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }, ::prepareSkillRpc)
 
+    /** Binds the gateway, retrying a moment when the port is still held by the
+     *  process this one replaced (an in-app update hands over 8787 briefly). */
+    private fun startGatewayWithRetry(attempt: Int = 0) {
+        if (gateway.start() != null) return
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("GW", "bind failed, retry ${attempt + 1}")
+        if (attempt >= 10) return
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+            { startGatewayWithRetry(attempt + 1) },
+            1000L + attempt * 500L,
+        )
+    }
+
     /** Streamable HTTP face of the same server for the app's own reverse tunnel (no socket, no token). */
     private val gateway = PhoneGatewayServer(server, { line -> logger(line) })
 
@@ -392,7 +404,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         PhoneRegistry.unlocks = { policies().unlocks }
         // The HTTP face lives as long as the app process: background voice control must find
         // it even when the local engine (and thus the guest bridge) is stopped.
-        gateway.start()
+        startGatewayWithRetry()
         // Never enter registry from a BackgroundControl callback's ownership monitor.
         background.onStatusChanged = { ticker.execute { sessions.backgroundCapacityChanged() } }
         background.onPreviewChanged = { main.post { preview.refresh() } }
