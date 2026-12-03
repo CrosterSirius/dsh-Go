@@ -444,10 +444,14 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                 val status = background.status()
                 val mode = status["mode"]?.toString()
                 val ready = status["ready"] == true
-                app.getSharedPreferences("dsh_phone", android.content.Context.MODE_PRIVATE).edit()
-                    .putBoolean("dnd_auto_restore", ready && mode != null && mode != "off")
-                    .putString("dnd_auto_mode", mode)
-                    .apply()
+                // Only a live channel records the choice; a transient not-ready (app
+                // start, update) must not erase it, or the next launch never retries.
+                val prefs = app.getSharedPreferences("dsh_phone", android.content.Context.MODE_PRIVATE)
+                if (ready && mode != null && mode != "off") {
+                    prefs.edit().putBoolean("dnd_auto_restore", true).putString("dnd_auto_mode", mode).apply()
+                } else if (mode == null || mode == "off") {
+                    prefs.edit().putBoolean("dnd_auto_restore", false).apply()
+                }
                 io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
                     "DND", "status mode=$mode ready=$ready",
                 )
