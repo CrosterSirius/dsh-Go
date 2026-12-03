@@ -112,7 +112,7 @@ class MainActivity : FlutterActivity() {
         io.github.ccch1mneyyy.dsh_app.companion.CompanionNotices.get(this).refreshBinding()
         // 进程首次回到前台: restore a saved 不打扰 channel and the Android shell, asking for
         // Shizuku once if the update/permission reset took it. Later resumes keep the old path.
-        AppStartupRecovery.runOnce(applicationContext)
+        AppStartupRecovery.onResume(applicationContext)
         io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundControl.get(applicationContext).restoreKeptChannel()
         inForeground = true
         io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek()?.restartGatewayPort()

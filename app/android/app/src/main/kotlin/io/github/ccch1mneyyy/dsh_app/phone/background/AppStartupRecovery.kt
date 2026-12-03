@@ -30,6 +30,37 @@ internal object AppStartupRecovery {
     private const val RESTORE_WAIT_SECONDS = 25L
     private const val SHELL_ATTEMPTS = 3
 
+    private var lastRetryAt = 0L
+
+    /** Every MainActivity resume: the first one does the full recovery, later ones retry
+     *  whatever is still not connected (Shizuku may start or be granted after launch). */
+    fun onResume(context: Context) {
+        runOnce(context)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastRetryAt < 10_000) return
+        lastRetryAt = now
+        val app = context.applicationContext
+        val control = try {
+            PhoneControl.get(app)
+        } catch (_: Exception) {
+            return
+        }
+        try {
+            val keep = control.background.startupKeep()
+            if (!keep.connected && keep.savedMode != null) {
+                writeLog("DND", "retry connect mode=${keep.savedMode}")
+                control.background.setBackgroundMode(keep.savedMode!!)
+            }
+            val shell = control.shell.startupSnapshot()
+            if (shell.enabled && !shell.connected) {
+                writeLog("SHIZUKU", "retry android shell connect")
+                bind(control.shell)
+            }
+        } catch (error: Exception) {
+            writeLog("DND", "resume retry failed safely: ${error.javaClass.simpleName}")
+        }
+    }
+
     /** First MainActivity resume only; the process-wide guard makes every later call a no-op. */
     fun runOnce(context: Context) {
         if (!started.compareAndSet(false, true)) return
