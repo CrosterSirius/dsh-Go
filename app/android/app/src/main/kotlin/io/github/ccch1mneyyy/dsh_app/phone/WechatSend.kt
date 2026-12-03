@@ -439,7 +439,8 @@ object WechatOcrScale {
  * `V1 "文字" box=[l,t,r,b)`；这里只解析这些本地行，不把文字外发，也不改变名称规则。
  */
 object WechatBackgroundOcr {
-    private val SIZE = Regex("""截图像素\s*(\d+)\s*[×x]\s*(\d+)""")
+    // The phone tool prints either「截图像素 720×1600」or「截图坐标范围：720×1600像素」.
+    private val SIZE = Regex("""截(?:图|屏)[^\n]{0,24}?(\d{3,5})\s*[×x]\s*(\d{3,5})""")
     private val LINE = Regex(
         """V\d+\s+("(?:\\.|[^"\\])*")(?:[^\n]*?)\sbox=\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\)""",
     )
