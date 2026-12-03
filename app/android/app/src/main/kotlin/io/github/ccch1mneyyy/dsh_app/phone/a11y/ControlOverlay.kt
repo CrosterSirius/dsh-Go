@@ -830,6 +830,12 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         val on = edgeGlow && (statusText != null || voiceGlow) &&
             (PhoneControl.turnActive || PhoneControl.voiceGlow) &&
             !captureHidden && !passThrough && !stoppedNote && !destroying
+        // The beam owns its own window; the capsule attaches it, but the island
+        // replaces the capsule, so make sure it exists before switching it on.
+        if (on && !beam.attached) {
+            beam.attach(s(R.string.overlay_window_title), isDark(), ThemeAccent.notificationColor(service), captureHidden || passThrough)
+        }
+        YoyoLog.write("BEAM", "on=$on attached=${beam.attached} edge=$edgeGlow status=${statusText != null} turn=${PhoneControl.turnActive} voice=${PhoneControl.voiceGlow}")
         beam.set(on = on, paused = paused)
     }
 
