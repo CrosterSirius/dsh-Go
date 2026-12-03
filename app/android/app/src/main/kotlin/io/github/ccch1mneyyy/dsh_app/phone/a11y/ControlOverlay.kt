@@ -854,7 +854,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     private fun armStatusStale() {
         main.removeCallbacks(statusStale)
-        main.postDelayed(statusStale, 90_000)
+        main.postDelayed(statusStale, 30_000)
     }
 
     internal fun onTurnActiveChanged() {
