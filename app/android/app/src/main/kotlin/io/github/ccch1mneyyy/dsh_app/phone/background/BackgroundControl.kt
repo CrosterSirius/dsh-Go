@@ -603,6 +603,19 @@ class BackgroundControl private constructor(context: Context) {
 
     fun requestShizukuPermission(then: () -> Unit): Boolean = shizuku.requestPermission(then)
 
+    /** Process-start facts only: persisted keep and liveness, without connecting anything. */
+    internal fun startupKeep(): DndStartupSnapshot {
+        val current = channel
+        return DndStartupSnapshot(keep.persistedMode, current?.alive() == true)
+    }
+
+    /** Process-start Shizuku facts; reads the binder/permission, starts nothing. */
+    internal fun startupShizuku(): ShizukuStatus = shizuku.status()
+
+    /** The one startup permission request, shared by 不打扰模式 and the Android shell. */
+    internal fun requestStartupShizukuPermission(onResult: (Boolean) -> Unit): Boolean =
+        shizuku.requestStartupPermission(onResult)
+
     /** Read-only diagnostics: only the already selected live link; never starts a transport or gate. */
     fun collectSystemIme(mayStart: () -> Boolean): Map<String, Any?> {
         val evidence = io.github.ccch1mneyyy.dsh_app.diagnostics.SystemImeEvidence

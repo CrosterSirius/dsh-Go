@@ -58,6 +58,12 @@ class PrivilegedKeepStateTest {
         assertTrue(enabled().enabled)
         assertEquals("idle", enabled().map(false)["phase"])
     }
+    @Test fun persistedModeSurvivesIneligibilityForStartupReporting() {
+        assertEquals("shizuku", PrivilegedKeepState("shizuku", false, true).persistedMode)
+        assertEquals("root", PrivilegedKeepState("root", true, false).persistedMode)
+        assertNull(PrivilegedKeepState("off", true, true).persistedMode)
+        assertNull(PrivilegedKeepState("unknown", true, true).persistedMode)
+    }
     @Test fun noRestoringUntilExplicitConsentWasSaved() {
         val s = PrivilegedKeepState("off", true, true)
         s.select("root")

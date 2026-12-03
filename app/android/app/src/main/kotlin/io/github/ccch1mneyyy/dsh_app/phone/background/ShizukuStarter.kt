@@ -29,6 +29,9 @@ class ShizukuStarter(
 
         /** 自动恢复无障碍's request, told apart from 不打扰模式's. */
         private const val GRANT_REQUEST_CODE = 4602
+
+        /** Process-start recovery's one shared request (不打扰模式 + Android shell). */
+        private const val STARTUP_REQUEST_CODE = 4603
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -122,6 +125,32 @@ class ShizukuStarter(
             true
         }.getOrElse {
             Shizuku.removeRequestPermissionResultListener(listener)
+            false
+        }
+    }
+
+    /**
+     * Process-start request: one dialog, then the person's allow/deny decision, even when the
+     * listener has to outlive the call. Never adds a listener that could fire again later.
+     */
+    fun requestStartupPermission(onResult: (Boolean) -> Unit): Boolean {
+        if (!running()) return false
+        if (granted()) { onResult(true); return true }
+        val listener = object : Shizuku.OnRequestPermissionResultListener {
+            override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
+                if (requestCode != STARTUP_REQUEST_CODE) return
+                Shizuku.removeRequestPermissionResultListener(this)
+                onAccessChanged()
+                onChanged()
+                onResult(grantResult == PackageManager.PERMISSION_GRANTED)
+            }
+        }
+        return runCatching {
+            Shizuku.addRequestPermissionResultListener(listener)
+            Shizuku.requestPermission(STARTUP_REQUEST_CODE)
+            true
+        }.getOrElse {
+            runCatching { Shizuku.removeRequestPermissionResultListener(listener) }
             false
         }
     }

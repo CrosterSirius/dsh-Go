@@ -7,6 +7,8 @@ internal class PrivilegedKeepState(savedMode: String, phoneEnabled: Boolean, sup
         val active: Boolean get() = saved && kept != "off" && kept == mode
     }
     private val restored = savedMode.takeIf { it in MODES && phoneEnabled && supported } ?: "off"
+    /** The explicit keep this process loaded, before phone/OS eligibility; null when it was off. */
+    val persistedMode: String? = savedMode.takeIf { it in MODES && it != "off" }
     @Volatile private var selection = Selection(0, restored, restored, true)
     private var pending: Ticket? = null
     private var nextCheck = 0L

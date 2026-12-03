@@ -6,6 +6,9 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneAndroidShell
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+/** What a process-start recovery may do with the ordinary Android shell. */
+internal data class ShellStartupSnapshot(val enabled: Boolean, val backend: String, val connected: Boolean)
+
 /** Opt-in shell capability, independent of screen-control configuration and confirmation modes. */
 class AndroidShellController(context: Context, private val onChanged: () -> Unit = {}) {
     private val context = context.applicationContext
@@ -50,6 +53,15 @@ class AndroidShellController(context: Context, private val onChanged: () -> Unit
                 "maxTimeoutMs" to ShellProtocol.MAX_TIMEOUT_MS, "maxOutputBytes" to ShellProtocol.MAX_OUTPUT_BYTES,
                 "maxCommandBytes" to ShellProtocol.MAX_COMMAND_BYTES),
         )
+    }
+
+    /** Process-start facts only: preferences and an already-live link; never connects or asks. */
+    internal fun startupSnapshot(): ShellStartupSnapshot {
+        val config = synchronized(guard) { enabled to backend }
+        val link = readyLink
+        val connected = link != null && link.backend == config.second && link.alive() &&
+            (config.second != "shizuku" || shizuku.status()["granted"] == true)
+        return ShellStartupSnapshot(config.first, config.second, connected)
     }
 
     fun configure(enabled: Boolean, backend: String): Map<String, Any?> {
