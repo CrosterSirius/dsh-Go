@@ -1279,8 +1279,28 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onTurnActiveChanged()
         }
 
+        private val glowHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val glowOff = Runnable {
+            if (!voiceGlow) return@Runnable
+            voiceGlow = false
+            io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onVoiceGlowChanged()
+            android.util.Log.i("dsh-glow", "voice glow auto-cleared")
+        }
+
         fun controlVoiceGlowChanged(active: Boolean) {
+            glowHandler.removeCallbacks(glowOff)
             voiceGlow = active
+            // The closing signal comes from Dart, which freezes as soon as the
+            // command opens WeChat; never let the beam outlive the run by much.
+            if (active) glowHandler.postDelayed(glowOff, 15_000)
+            io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onVoiceGlowChanged()
+        }
+
+        /** Coming back to DSH Go means any voice run is over; drop its light at once. */
+        fun clearGlowOnResume() {
+            glowHandler.removeCallbacks(glowOff)
+            if (!voiceGlow) return
+            voiceGlow = false
             io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onVoiceGlowChanged()
         }
 
