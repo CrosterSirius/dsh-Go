@@ -1,30 +1,23 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
-import android.Manifest
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoVoiceChannel
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 微信盲发的最小系统语音通道：系统 TTS 播报 + 系统 SpeechRecognizer 收音 10 秒。
- *
- * S3 的本地 VAD/STT 由 Dart 引擎的 isolate 持有，Kotlin 手机工具线程拿不到，所以这里走
- * 系统通道兜底；TTS/STT 不可用时由 [WechatSend] 失败关闭，不发送。所有初始化都延迟到
- * 第一次使用，App 启动不碰语音引擎。
+ * 微信盲发的语音通道：系统 TTS 播报，收音交给 Dart 的 S3 链路
+ * （`WavRecorder` + Silero VAD + 本地 SenseVoice），不在 Kotlin 侧另开一套
+ * SpeechRecognizer。TTS/STT 不可用时由 [WechatSend] 失败关闭，不发送。
+ * 所有初始化都延迟到第一次使用，App 启动不碰语音引擎。
  */
 internal class AndroidWechatVoice(context: Context) : WechatVoice {
     private val app = context.applicationContext
@@ -70,79 +63,25 @@ internal class AndroidWechatVoice(context: Context) : WechatVoice {
     }
 
     override fun listen(timeoutMs: Long): WechatListenResult {
-        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            return WechatListenResult(null, "没有麦克风权限")
-        if (!SpeechRecognizer.isRecognitionAvailable(app))
-            return WechatListenResult(null, "系统语音识别不可用")
-
+        var answer: Map<*, *>? = null
         val done = CountDownLatch(1)
-        val transcript = AtomicReference<String?>(null)
-        val failure = AtomicReference<String?>(null)
-        val recognizer = AtomicReference<SpeechRecognizer?>(null)
-        val released = AtomicBoolean(false)
-
-        fun release() {
-            if (!released.compareAndSet(false, true)) return
-            main.post {
-                recognizer.getAndSet(null)?.let {
-                    runCatching { it.cancel() }
-                    runCatching { it.destroy() }
-                }
-            }
+        YoyoVoiceChannel.confirmListen(timeoutMs) { result ->
+            answer = result
+            done.countDown()
         }
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_200L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
+        if (!runCatching { done.await(timeoutMs + 15_000, TimeUnit.MILLISECONDS) }.getOrDefault(false)) {
+            return WechatListenResult(null, "语音确认超时")
         }
-        main.post {
-            if (released.get()) return@post
-            try {
-                val speech = SpeechRecognizer.createSpeechRecognizer(app)
-                recognizer.set(speech)
-                if (released.get()) {
-                    runCatching { speech.destroy() }
-                    return@post
-                }
-                speech.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) = Unit
-                    override fun onBeginningOfSpeech() = Unit
-                    override fun onRmsChanged(rmsdB: Float) = Unit
-                    override fun onBufferReceived(buffer: ByteArray?) = Unit
-                    override fun onEndOfSpeech() = Unit
-                    override fun onPartialResults(partialResults: Bundle?) = Unit
-                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
-                    override fun onResults(results: Bundle?) {
-                        val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        transcript.set(list?.firstOrNull { it.isNotBlank() }?.trim())
-                        done.countDown()
-                    }
-
-                    override fun onError(error: Int) {
-                        failure.set(errorText(error))
-                        done.countDown()
-                    }
-                })
-                if (!released.get()) speech.startListening(intent)
-            } catch (_: Throwable) {
-                failure.set("系统语音识别启动失败")
-                done.countDown()
-            }
+        val text = answer?.get("text") as? String
+        if (!text.isNullOrBlank()) return WechatListenResult(text)
+        val failure = when (val code = answer?.get("failure") as? String) {
+            "microphone_permission" -> "没有麦克风权限"
+            "voice_timeout" -> "超时"
+            "voice_no_speech" -> "没有听清"
+            "voice_stt_unavailable" -> "本机语音识别不可用"
+            else -> code ?: "本机语音识别不可用"
         }
-        val finished = done.await(timeoutMs.coerceAtLeast(1_000L), TimeUnit.MILLISECONDS)
-        release()
-        val heard = transcript.get()
-        return when {
-            !finished -> WechatListenResult(null, "超时")
-            heard.isNullOrBlank() -> WechatListenResult(null, failure.get() ?: "没有听清")
-            else -> WechatListenResult(heard)
-        }
+        return WechatListenResult(null, failure)
     }
 
     /** 懒初始化系统 TTS；只在第一次播报时创建。 */
@@ -204,19 +143,6 @@ internal class AndroidWechatVoice(context: Context) : WechatVoice {
         }
         if (!done.await(INIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return null
         return result
-    }
-
-    private fun errorText(code: Int): String = when (code) {
-        SpeechRecognizer.ERROR_AUDIO -> "录音出错"
-        SpeechRecognizer.ERROR_CLIENT -> "语音识别客户端出错"
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "没有麦克风权限"
-        SpeechRecognizer.ERROR_NETWORK -> "语音识别网络不可用"
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "语音识别网络超时"
-        SpeechRecognizer.ERROR_NO_MATCH -> "没有听清"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "语音识别忙"
-        SpeechRecognizer.ERROR_SERVER -> "语音识别服务出错"
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "没有听到说话"
-        else -> "语音识别失败（$code）"
     }
 
     private companion object {

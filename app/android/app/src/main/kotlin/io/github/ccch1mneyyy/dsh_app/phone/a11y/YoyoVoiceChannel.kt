@@ -71,4 +71,29 @@ internal object YoyoVoiceChannel {
         val methodChannel = channel ?: return
         main.post { methodChannel.invokeMethod("cancelled", mapOf("session" to session)) }
     }
+
+    /** S3 recorder + Silero VAD + local SenseVoice for a WeChat confirmation. */
+    fun confirmListen(maxMs: Long, callback: (Map<*, *>?) -> Unit) {
+        val methodChannel = channel
+        if (methodChannel == null) {
+            callback(null)
+            return
+        }
+        main.post {
+            methodChannel.invokeMethod("confirmListen", mapOf("maxMs" to maxMs), object : MethodChannel.Result {
+                override fun success(result: Any?) {
+                    callback(result as? Map<*, *>)
+                }
+
+                override fun error(code: String, message: String?, details: Any?) {
+                    YoyoLog.write("S6", "wechat confirmation STT failed: $code $message")
+                    callback(null)
+                }
+
+                override fun notImplemented() {
+                    callback(null)
+                }
+            })
+        }
+    }
 }

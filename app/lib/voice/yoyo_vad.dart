@@ -125,6 +125,7 @@ class YoyoVadSession {
     YoyoVadDetector Function(String model)? createDetector,
     StreamingPcmCapture Function()? createCapture,
     this.noSpeechAfter = const Duration(milliseconds: 3500),
+    this.source = StreamingPcmSource.yoyo,
   }) : _createDetector = createDetector ?? SileroYoyoVadDetector.new,
        _createCapture = createCapture ?? StreamingPcmCapture.new;
 
@@ -132,6 +133,7 @@ class YoyoVadSession {
   final YoyoVadModel model;
   final YoyoVadEndHandler onEnd;
   final Duration noSpeechAfter;
+  final StreamingPcmSource source;
   final YoyoVadDetector Function(String model) _createDetector;
   final StreamingPcmCapture Function() _createCapture;
 
@@ -154,7 +156,7 @@ class YoyoVadSession {
         await capture.dispose();
         return;
       }
-      await capture.start(StreamingPcmSource.yoyo);
+      await capture.start(source);
       if (_done) return;
       _noSpeech = Timer(noSpeechAfter, () => _finish(YoyoVadEnd.noSpeech));
     } on Object {

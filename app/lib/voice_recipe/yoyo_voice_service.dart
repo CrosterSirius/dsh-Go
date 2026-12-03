@@ -16,6 +16,8 @@ import '../state/streaming_asr_model_state.dart';
 import '../state/voice_model_state.dart' show voiceModelPlatformProvider;
 import '../state/voice_settings.dart';
 import '../state/connection_state.dart';
+import '../ui/chat/voice/voice_bridge.dart';
+import '../voice/streaming_pcm.dart';
 import '../voice/wav_pcm.dart';
 import '../voice/yoyo_vad.dart';
 import '../voiceprint/voiceprint_backup.dart';
@@ -44,6 +46,7 @@ class YoyoVoiceService {
   bool _started = false;
   int _run = 0;
   int _activeSession = 0;
+  int _confirmSession = 0;
   Completer<void>? _learnCancel;
   YoyoVadSession? _vad;
 
@@ -93,8 +96,68 @@ class YoyoVoiceService {
         final session = args is Map ? args['session'] : null;
         if (session is int) unawaited(_finishVad(session));
         return null;
+      case 'confirmListen':
+        // S6 微信确认：复用 S3 的录音 + Silero VAD + 本地 SenseVoice，
+        // 只返回识别文本，不执行规则、不上云、不触发声纹流程。
+        final args = call.arguments;
+        final maxMs = args is Map ? (args['maxMs'] as num?)?.toInt() : null;
+        return _confirmListen((maxMs ?? 10000).clamp(1000, 15000).toInt());
       default:
         return null;
+    }
+  }
+
+  Future<Map<String, Object?>> _confirmListen(int maxMs) async {
+    final bridge = MethodChannelVoiceBridge();
+    StreamSubscription<VoiceEvent>? events;
+    YoyoVadSession? vad;
+    try {
+      final caps = await bridge.capabilities();
+      if (!caps.recorder) return {'failure': 'voice_stt_unavailable'};
+      final permission = await bridge.requestPermission();
+      if (permission != VoicePermission.granted) return {'failure': 'microphone_permission'};
+
+      final finished = Completer<YoyoVadEnd>();
+      final session = ++_confirmSession;
+      final localVad = YoyoVadSession(
+        session: session,
+        model: _vadModel,
+        source: StreamingPcmSource.dictation,
+        onEnd: (end) {
+          if (!finished.isCompleted) finished.complete(end);
+        },
+      );
+      vad = localVad;
+      events = bridge.events.listen((event) {
+        if (event is VoiceError && !finished.isCompleted) finished.complete(YoyoVadEnd.error);
+      });
+      await bridge.startRecorder(maxSeconds: (maxMs / 1000).ceil().clamp(1, 15).toInt());
+      await localVad.start();
+      final end = await finished.future.timeout(
+        Duration(milliseconds: maxMs + 2500),
+        onTimeout: () {
+          unawaited(localVad.cancel());
+          return YoyoVadEnd.noSpeech;
+        },
+      );
+      if (end == YoyoVadEnd.error || end == YoyoVadEnd.cancelled) {
+        await bridge.cancel();
+        return {'failure': 'voice_stt_unavailable'};
+      }
+      final wav = await bridge.stop();
+      if (wav == null || wav.isEmpty) return {'failure': 'voice_no_speech'};
+      final local = await _transcribeLocal(wav);
+      final text = local.text?.trim() ?? '';
+      _log('wechat confirm: local=${text.isEmpty ? 'empty' : 'ok'} failure=${local.failure?.name ?? '-'}');
+      if (text.isNotEmpty) return {'text': text};
+      if (local.failure == _LocalAsrFailure.noSpeech) return {'failure': 'voice_no_speech'};
+      return {'failure': 'voice_stt_unavailable'};
+    } on Object {
+      return {'failure': 'voice_stt_unavailable'};
+    } finally {
+      await events?.cancel();
+      await vad?.cancel();
+      await bridge.cancel();
     }
   }
 
