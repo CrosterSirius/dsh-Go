@@ -107,6 +107,21 @@ class MainActivity : FlutterActivity() {
         finishAssistantYield(true)
     }
 
+    /** Shizuku's dialog reports here; without this the request is never registered
+     *  (Shizuku 的应用管理 stays empty and no permission can be granted). */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        try {
+            rikka.shizuku.Shizuku.onRequestPermissionResult(requestCode, permissions, grantResults)
+        } catch (_: Throwable) {
+            // Shizuku not installed/bound: nothing to forward.
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         io.github.ccch1mneyyy.dsh_app.companion.CompanionNotices.get(this).refreshBinding()
