@@ -886,7 +886,10 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     // (a resumed download of another asset): drop it instead of appending.
     final stalePart = File('${dir.path}/${asset.name}.part');
     try {
-      if (await stalePart.exists() && await stalePart.length() > asset.size) await stalePart.delete();
+      final expected = asset.size;
+      if (expected != null && await stalePart.exists() && await stalePart.length() > expected) {
+        await stalePart.delete();
+      }
     } on FileSystemException {
       // Best effort; the downloader re-creates it.
     }
