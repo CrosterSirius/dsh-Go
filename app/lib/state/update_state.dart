@@ -946,11 +946,19 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         state = state.copyWith(task: UpdateTaskPhase.ready, apkHere: true);
       case DownloadCancelled():
         state = state.copyWith(task: UpdateTaskPhase.idle, received: 0);
-      case DownloadFailed(:final failure):
+      case DownloadFailed(:final failure, :final actualSha256):
         if (failure == DownloadFailure.checksum) {
           // The digest on screen may be the stale one; make the next check fetch
           // a fresh manifest instead of repeating the same mismatch.
           unawaited(_prefs?.remove(_latestKey));
+          unawaited(_writeUpdateDiagnostic(
+            version: release.version.toString(),
+            asset: asset.name,
+            expected: sha256,
+            actual: actualSha256,
+            url: asset.url.toString(),
+            size: asset.size,
+          ));
         }
         fail(switch (failure) {
           DownloadFailure.network => UpdateProblem.network,
@@ -958,6 +966,31 @@ class AppUpdateController extends Notifier<AppUpdateState> {
           DownloadFailure.checksum => UpdateProblem.checksum,
           DownloadFailure.storage => UpdateProblem.storage,
         });
+    }
+  }
+
+  /// A checksum failure left no APK; keep the two digests where the phone can
+  /// be asked for them (app-specific external files) instead of only a toast.
+  Future<void> _writeUpdateDiagnostic({
+    required String version,
+    required String asset,
+    required String expected,
+    required String? actual,
+    required String url,
+    required int? size,
+  }) async {
+    try {
+      final root = await getExternalStorageDirectory();
+      if (root == null) return;
+      final dir = Directory('${root.path}/dsh-update');
+      await dir.create(recursive: true);
+      await File('${dir.path}/last-error.txt').writeAsString(
+        'time=${DateTime.now().toIso8601String()}\n'
+        'version=$version\nasset=$asset\nsize=${size ?? -1}\n'
+        'expected=$expected\nactual=${actual ?? 'unknown'}\nurl=$url\n',
+      );
+    } on Object {
+      // Diagnostics only.
     }
   }
 

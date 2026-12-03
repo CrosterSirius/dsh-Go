@@ -60,9 +60,12 @@ final class DownloadCancelled extends DownloadOutcome {
 }
 
 final class DownloadFailed extends DownloadOutcome {
-  const DownloadFailed(this.failure);
+  const DownloadFailed(this.failure, {this.actualSha256});
 
   final DownloadFailure failure;
+
+  /// The hash of the bytes that failed a checksum check (diagnostics only).
+  final String? actualSha256;
 }
 
 /// Cancels a running [ApkDownloader.download]; the partial file is kept so
@@ -134,6 +137,7 @@ class ApkDownloader {
     }
 
     var failure = DownloadFailure.network;
+    String? actualSha;
     for (final url in urls) {
       var attempt = 0;
       while (true) {
@@ -148,8 +152,11 @@ class ApkDownloader {
             await part.rename(target.path);
             if (cancel?.isCancelled ?? false) return const DownloadCancelled();
             onVerifying?.call();
-            if (await hasher(target) == sha256) return DownloadDone(target, url);
-            // Corrupt or tampered: start over from the next source.
+            final actual = await hasher(target);
+            if (actual == sha256) return DownloadDone(target, url);
+            // Corrupt or tampered: keep the hash for diagnosis, start over from
+            // the next source.
+            actualSha = actual;
             await target.delete();
           } on FileSystemException {
             return const DownloadFailed(DownloadFailure.storage);
@@ -165,7 +172,7 @@ class ApkDownloader {
         // _Step.interrupted: resume on the same URL.
       }
     }
-    return DownloadFailed(failure);
+    return DownloadFailed(failure, actualSha256: actualSha);
   }
 
   /// [fileName] built from [base] (the installed APK) and [patch], which is
