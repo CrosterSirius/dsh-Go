@@ -443,6 +443,14 @@ class BackgroundControl private constructor(context: Context) {
                 // Connect now so a missing grant or a dead service shows at once. Choosing the channel
                 // already in use is the settings page's recheck: the same connect and one round trip.
                 val failure = connectAndCheck(selection, allowed)
+                // Remember the person's explicit choice so the next process (an in-app
+                // update restarts it) can bring 不打扰模式 back without another tap.
+                if (failure == null) {
+                    app.getSharedPreferences("dsh_phone", Context.MODE_PRIVATE).edit()
+                        .putBoolean("dnd_auto_restore", selected != "off")
+                        .putString("dnd_auto_mode", selected)
+                        .apply()
+                }
                 return mapOf("ok" to (failure == null), "reason" to failure)
             } finally {
                 synchronized(this) { selectingResource = false }

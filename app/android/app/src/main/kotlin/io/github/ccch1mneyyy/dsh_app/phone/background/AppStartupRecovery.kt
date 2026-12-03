@@ -47,7 +47,12 @@ internal object AppStartupRecovery {
         }
         try {
             val keep = control.background.startupKeep()
-            if (!keep.connected && keep.savedMode != null) {
+            val prefs = app.getSharedPreferences("dsh_phone", Context.MODE_PRIVATE)
+            val wantedMode = prefs.getString("dnd_auto_mode", null)
+            if (!keep.connected && prefs.getBoolean("dnd_auto_restore", false) && wantedMode != null) {
+                writeLog("DND", "retry connect mode=$wantedMode")
+                control.background.setBackgroundMode(wantedMode)
+            } else if (!keep.connected && keep.savedMode != null) {
                 writeLog("DND", "retry connect mode=${keep.savedMode}")
                 control.background.setBackgroundMode(keep.savedMode!!)
             }
