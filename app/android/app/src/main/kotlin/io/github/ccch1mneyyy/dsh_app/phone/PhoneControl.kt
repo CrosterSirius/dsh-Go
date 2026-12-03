@@ -419,7 +419,25 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         // it even when the local engine (and thus the guest bridge) is stopped.
         startGatewayWithRetry()
         // Never enter registry from a BackgroundControl callback's ownership monitor.
-        background.onStatusChanged = { ticker.execute { sessions.backgroundCapacityChanged() } }
+        background.onStatusChanged = {
+            // Remember any live 不打扰 selection (not only the settings-button path):
+            // the next process after an in-app update can then reconnect by itself.
+            try {
+                val status = background.status()
+                val mode = status["mode"]?.toString()
+                val ready = status["ready"] == true
+                app.getSharedPreferences("dsh_phone", android.content.Context.MODE_PRIVATE).edit()
+                    .putBoolean("dnd_auto_restore", ready && mode != null && mode != "off")
+                    .putString("dnd_auto_mode", mode)
+                    .apply()
+                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                    "DND", "status mode=$mode ready=$ready",
+                )
+            } catch (_: Exception) {
+                // Status persistence is best effort.
+            }
+            ticker.execute { sessions.backgroundCapacityChanged() }
+        }
         background.onPreviewChanged = { main.post { preview.refresh() } }
         background.localOcrAllowed = { target ->
             isEnabled() && !isLocked() && target.packageName != app.packageName &&
