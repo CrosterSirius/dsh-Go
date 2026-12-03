@@ -24,6 +24,7 @@ import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.notify.LiveActivity
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.A11yKeeper
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.MlKitLocalOcr
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.MainScreenDriver
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.PhoneA11yService
 import io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundControl
 import io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundPreview
@@ -75,6 +76,8 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     val tasks = PhoneTasks(clock = SystemClock::elapsedRealtime, idSource = taskIds::incrementAndGet)
     val log = ActionLog()
     val system = SystemActions(app)
+    /** 延迟创建；App 启动和普通手机工具都不会初始化 TTS/STT。 */
+    private val wechatVoiceEngine by lazy { AndroidWechatVoice(app) }
     private val localizedUi = PhoneUiText { key, args ->
         when (key) {
             "phone_log_clipboard_write" -> return@PhoneUiText AppStrings.plural(app, R.plurals.phone_log_clipboard_write, args[0] as Int, *args.toTypedArray())
@@ -1164,6 +1167,17 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     override fun androidShell(): PhoneShellExecutor = PhoneShellExecutor { ownerId, command, timeoutMs, live, confirm ->
         shell.execute(ownerId, command, timeoutMs, live, confirm)
     }
+
+    /** 微信盲发只读一帧本机 OCR；是否允许识别在这里和 MainScreenDriver 内部共同把关。 */
+    override fun wechatOcr(): WechatOcrFrame {
+        if (isLocked()) return WechatOcrFrame.Unavailable("手机已锁屏")
+        if (!MlKitLocalOcr.get(app).enabled) return WechatOcrFrame.Unavailable("本机文字识别已关闭")
+        val driver = PhoneRegistry.mainDriver as? MainScreenDriver
+            ?: return WechatOcrFrame.Unavailable("无障碍服务未连接")
+        return driver.wechatOcrFrame()
+    }
+
+    override fun wechatVoice(): WechatVoice = wechatVoiceEngine
 
     override fun zone(): ZoneId = ZoneId.systemDefault()
 

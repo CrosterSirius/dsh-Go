@@ -71,7 +71,7 @@ class PhoneToolSchemaTest {
         val json = checkNotNull(server.handle(Json.write(mapOf("jsonrpc" to "2.0", "id" to 1, "method" to "tools/list"))))
         val listed = ((Json.parse(json) as Map<*, *>)["result"] as Map<*, *>)["tools"] as List<*>
         assertEquals(PhoneToolCatalog.listJson(), listed)
-        assertEquals(listOf("android_shell", "apps", "open", "intent", "notify", "clipboard", "screen", "collect", "tap", "type", "scroll", "key", "tap_xy", "handoff", "diagnostics", "calendar_list"),
+        assertEquals(listOf("android_shell", "apps", "open", "intent", "notify", "clipboard", "wechat_send", "screen", "collect", "tap", "type", "scroll", "key", "tap_xy", "handoff", "diagnostics", "calendar_list"),
             listed.map { (it as Map<*, *>)["name"] })
         for (tool in listed) {
             val schema = (tool as Map<*, *>)["inputSchema"] as Map<*, *>
@@ -79,7 +79,7 @@ class PhoneToolSchemaTest {
         }
         assertFalse(json.contains("\"minimum\""))
         assertFalse(json.contains("\"maximum\""))
-        assertEquals(16, PhoneToolCatalog.tools.size)
+        assertEquals(17, PhoneToolCatalog.tools.size)
         val tap = PhoneToolCatalog.tools.single { it.name == PhoneToolCatalog.TAP_XY }
         assertEquals(listOf("observation", "x", "y"), tap.required)
         assertEquals(listOf("observation", "x", "y", "action", "x2", "y2", "duration_ms"), tap.properties.keys.toList())
@@ -103,6 +103,10 @@ class PhoneToolSchemaTest {
         val days = intent.properties["days"] as Map<*, *>
         assertEquals(mapOf("type" to "integer"), days["items"])
         assertTrue((days["description"] as String).contains("1=周一 … 7=周日"))
+        val wechat = PhoneToolCatalog.tools.single { it.name == PhoneToolCatalog.WECHAT_SEND }
+        assertEquals(listOf("name", "text"), wechat.required)
+        assertEquals(listOf("name", "text", "pinyin", "confirm"), wechat.properties.keys.toList())
+        assertEquals(listOf("never", "voice", "always"), (wechat.properties["confirm"] as Map<*, *>)["enum"])
     }
 
     @Test fun calendarQueryUsesPhoneZoneAndDoesNotNeedAScreen() {

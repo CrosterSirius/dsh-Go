@@ -28,6 +28,10 @@ interface PhoneEnv {
     fun backgroundUnavailable(): String
     fun system(): SystemApi
     fun androidShell(): PhoneShellExecutor? = null
+    /** 微信盲发专用的一帧本机 OCR；失败返回原因，不返回半屏内容。 */
+    fun wechatOcr(): WechatOcrFrame = WechatOcrFrame.Unavailable("本机文字识别不可用")
+    /** 微信盲发的 TTS/STT；没有通道时由 WechatSend 失败关闭。 */
+    fun wechatVoice(): WechatVoice = NoWechatVoice
     fun uiText(): PhoneUiText = PhoneUiText.DEFAULT
     fun zone(): ZoneId
     /** Tells the person what to fix (accessibility off, …); at most once per task and kind. */
@@ -382,6 +386,7 @@ class PhoneCore(
                 PhoneToolCatalog.CALENDAR_LIST -> calendarList(a, owner)
                 PhoneToolCatalog.NOTIFY -> notify(a, owner)
                 PhoneToolCatalog.CLIPBOARD -> clipboard(a, owner)
+                PhoneToolCatalog.WECHAT_SEND -> wechatSend(a, scope, owner)
                 PhoneToolCatalog.SCREEN -> screen(a, owner)
                 PhoneToolCatalog.COLLECT -> collect(a, owner)
                 FOCUS_TEXT -> focusText(a, scope, owner)
@@ -465,6 +470,16 @@ class PhoneCore(
                     Json.write(PhoneAndroidShell.failure("invalidArguments")), error = true))
                 if (env.isLocked()) return Either.Left(Out(
                     Json.write(PhoneAndroidShell.failure("locked")), error = true))
+            }
+            PhoneToolCatalog.WECHAT_SEND -> {
+                if (WechatSendRequest.parse(a) == null) return Either.Left(Out(
+                    Json.write(WechatSendResult.invalid(
+                        "参数不对：需要 name、text，pinyin 可选且只能是小写字母/数字，confirm 为 never/voice/always。",
+                    ).toMap()),
+                    error = true))
+                if (env.isLocked()) return Either.Left(Out(
+                    Json.write(WechatSendResult.invalid("手机锁着屏，微信盲发未执行。").toMap()),
+                    error = true, decision = "refused:locked"))
             }
             PhoneToolCatalog.OPEN -> {
                 val appQ = a.str("app")
@@ -808,6 +823,59 @@ class PhoneCore(
         return Out(r.message, error = !r.ok, summary = ui.get("phone_log_clipboard_read", "读剪贴板"), decision = if (r.ok) "ok" else "failed") // l10n:keep test default
     }
 
+    // ── WeChat send ────────────────────────────────────────────────────────────────
+
+    /**
+     * 微信盲发不走通用 SafetyGate：对象名核对（和必要的语音确认）就是本次发送的确认。
+     * shell 仍走 Android Shell 的身份校验；任何一步失败只回报，不重试。
+     */
+    private fun wechatSend(a: Args, scope: SerialWorker.Scope, owner: PhoneTasks.Owner): Out {
+        val summary = ui.get("phone_log_wechat_send", "微信盲发")
+        val request = WechatSendRequest.parse(a) ?: return Out(
+            Json.write(WechatSendResult.invalid(
+                "参数不对：需要 name、text，pinyin 可选且只能是小写字母/数字，confirm 为 never/voice/always。",
+            ).toMap()),
+            error = true, summary = summary, decision = "invalidArguments",
+        )
+        if (!current(owner)) return stoppedOut(summary)
+        if (env.isLocked()) return Out(
+            Json.write(WechatSendResult.invalid("手机锁着屏，微信盲发未执行。").toMap()),
+            error = true, summary = summary, decision = "refused:locked")
+        skillTrace.markIncomplete(owner, PhoneTaskTrace.Gap.UNCERTAIN_RESULT)
+        say(owner, ui.get("phone_wechat_sending", "DSH 正在发微信 · %1\$s", request.name)) // l10n:keep test default
+        val host = object : WechatSend.Host {
+            override fun shell(command: String, timeoutMs: Long): WechatShellResult =
+                WechatSend.shellResult(
+                    PhoneAndroidShell.run(PhoneAndroidShell.Request(command, timeoutMs), owner, tasks, scope,
+                        env.androidShell(), env::enabled, env::isLocked, env::gate, ui,
+                        { env.policies().confirmMode == ConfirmMode.ALWAYS }),
+                )
+
+            override fun readOcr(): WechatOcrFrame = env.wechatOcr()
+            override fun copyToClipboard(text: String): Boolean = env.system().clipboardSet(text).ok
+            override fun voice(): WechatVoice = env.wechatVoice()
+            override fun isCurrent(): Boolean = current(owner) && !tasks.isPaused
+        }
+        val result = try {
+            WechatSend(host).run(request)
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (e: Exception) {
+            // 任何平台异常都转成结构化失败；已经按过发送时无法撤销，提示人工核对。
+            return Out(Json.write(WechatSendResult.invalid(
+                "微信盲发内部错误（${e.javaClass.simpleName}）；如已按发送请人工核对，未自动重试。",
+            ).toMap()), error = true, summary = summary, decision = "error")
+        }
+        if (!current(owner)) {
+            val failure = result.failure?.let { "$it；任务已停止" }
+                ?: if (result.sent) "任务已停止；已按发送，结果未确认" else "任务已停止，未发送"
+            return Out(Json.write(result.copy(ok = false, failure = failure).toMap()),
+                error = true, summary = summary, decision = "stopped")
+        }
+        return Out(Json.write(result.toMap()), error = !result.ok, summary = summary,
+            decision = if (result.ok) "ok" else "failed")
+    }
+
     // ── Screens ─────────────────────────────────────────────────────────────────────
 
     private fun unavailable(screen: PhoneScreen): String = when (screen) {
@@ -852,6 +920,7 @@ class PhoneCore(
         return when (name) {
             PhoneToolCatalog.APPS, PhoneToolCatalog.NOTIFY, PhoneToolCatalog.CLIPBOARD,
             PhoneToolCatalog.CALENDAR_LIST -> Either.Right(emptyList())
+            PhoneToolCatalog.WECHAT_SEND -> Either.Right(listOf(PhoneScreen.MAIN))
             PhoneToolCatalog.OPEN -> Either.Right(if (a.bool("background") == true)
                 listOf(PhoneScreen.MAIN, PhoneScreen.BACKGROUND) else listOf(PhoneScreen.MAIN))
             PhoneToolCatalog.SCREEN -> Either.Right(listOf(if (a.bool("background") == true) PhoneScreen.BACKGROUND else PhoneScreen.MAIN))
@@ -1413,6 +1482,7 @@ class PhoneCore(
             PhoneToolCatalog.NOTIFY, PhoneToolCatalog.CLIPBOARD -> 10_000L
             PhoneToolCatalog.OPEN, PhoneToolCatalog.INTENT -> 25_000L
             PhoneToolCatalog.SCREEN -> 12_000L
+            PhoneToolCatalog.WECHAT_SEND -> 180_000L
             PhoneToolCatalog.COLLECT -> 120_000L
             PhoneToolCatalog.HANDOFF -> 30_000L
             else -> 30_000L

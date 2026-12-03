@@ -15,6 +15,7 @@ object PhoneToolCatalog {
     const val CALENDAR_LIST = "calendar_list"
     const val NOTIFY = "notify"
     const val CLIPBOARD = "clipboard"
+    const val WECHAT_SEND = "wechat_send"
     const val SCREEN = "screen"
     const val COLLECT = "collect"
     const val TAP = "tap"
@@ -166,6 +167,28 @@ object PhoneToolCatalog {
             emptyList(),
         ),
         Tool(
+            WECHAT_SEND,
+            // l10n:keep agent tool catalog
+            "微信盲发：按拼音搜索，截图 + 本机 OCR 核对 540,465 第一项名称，归一化后完全一致才点开发送；" +
+                // l10n:keep agent tool catalog
+                "不一致时按 confirm 语音确认，确认后重新截图复核同一项。不 force-stop、不盲点、不把搜索建议当联系人；" +
+                // l10n:keep agent tool catalog
+                "任何不确定都失败关闭。返回 JSON：ok/objectMatched/sent/confirmedBy/failure/objectName/ms。",
+            linkedMapOf(
+                // l10n:keep agent tool catalog
+                "name" to str("目标联系人或功能名称，如 文件传输助手"),
+                // l10n:keep agent tool catalog
+                "text" to str("要发送的消息，走剪贴板粘贴，最多 2000 字"),
+                // l10n:keep agent tool catalog
+                "pinyin" to str("目标拼音，可选；中文名称默认自动转全拼"),
+                // l10n:keep agent tool catalog
+                "confirm" to enum(listOf("never", "voice", "always"),
+                    // l10n:keep agent tool catalog
+                    "never 名称一致直接发；voice 名称不一致才问；always 每次都问；默认 voice"),
+            ),
+            listOf("name", "text"),
+        ),
+        Tool(
             SCREEN,
             // l10n:keep agent tool catalog
             "读当前屏幕：每行一个元素，[编号] 只在本屏有效。detail:true 附坐标，结果可能截断；image:true 请求截图，安全或能力限制时可能不附图（主屏可带编号，后台图不带编号）；background:true 读后台屏。元素少或为空不表示页面安全；本机文字识别不可用时按回话提示处理，无法核对目标就 handoff。",
@@ -299,5 +322,5 @@ object PhoneToolCatalog {
     fun listJson(): List<Map<String, Any?>> = tools.map { it.toJson() }
 
     /** Tools that act on a screen through a [PhoneDriver] (need accessibility or the background display). */
-    val SCREEN_TOOLS = setOf(SCREEN, COLLECT, TAP, TYPE, SCROLL, KEY, TAP_XY, HANDOFF)
+    val SCREEN_TOOLS = setOf(SCREEN, COLLECT, TAP, TYPE, SCROLL, KEY, TAP_XY, HANDOFF, WECHAT_SEND)
 }
