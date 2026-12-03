@@ -882,6 +882,14 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     List<DownloadUrl> urls(Uri own, String name) =>
         sources.downloadUrls([own, githubReleaseAsset(release.tag, name)], preferredMirror: mirror);
 
+    // A partial file left by an older attempt can be longer than this release
+    // (a resumed download of another asset): drop it instead of appending.
+    final stalePart = File('${dir.path}/${asset.name}.part');
+    try {
+      if (await stalePart.exists() && await stalePart.length() > asset.size) await stalePart.delete();
+    } on FileSystemException {
+      // Best effort; the downloader re-creates it.
+    }
     // An APK already here (built or downloaded before) is checked and kept.
     var outcome = patch != null && base != null && !await File('${dir.path}/${asset.name}').exists()
         ? await downloader.downloadPatched(
@@ -936,6 +944,11 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       case DownloadCancelled():
         state = state.copyWith(task: UpdateTaskPhase.idle, received: 0);
       case DownloadFailed(:final failure):
+        if (failure == DownloadFailure.checksum) {
+          // The digest on screen may be the stale one; make the next check fetch
+          // a fresh manifest instead of repeating the same mismatch.
+          unawaited(_prefs?.remove(_latestKey));
+        }
         fail(switch (failure) {
           DownloadFailure.network => UpdateProblem.network,
           DownloadFailure.unavailable => UpdateProblem.unavailable,
