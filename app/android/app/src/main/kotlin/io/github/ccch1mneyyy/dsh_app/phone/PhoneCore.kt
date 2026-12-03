@@ -1030,7 +1030,7 @@ class PhoneCore(
                 val match = lines
                     .filter { line ->
                         val mid = (line.top + line.bottom) / 2
-                        WechatName.normalize(line.text) == expected.normalized &&
+                        WechatName.equivalent(WechatName.normalize(line.text), expected.normalized) &&
                             kotlin.math.abs(mid - 465) <= 130
                     }
                     .minByOrNull { kotlin.math.abs((it.top + it.bottom) / 2 - 465) }

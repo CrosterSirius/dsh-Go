@@ -139,7 +139,7 @@ class WechatSend(
                 is Scan.Found -> read.pick
             }
             val objectName = clip(first.text, 60)
-            val matched = first.normalized == target
+            val matched = WechatName.equivalent(first.normalized, target)
             var confirmedBy: String? = null
             var announced = first
 
@@ -184,7 +184,7 @@ class WechatSend(
                         fallback = display == WechatDisplay.BACKGROUND)
                     is Scan.Found -> reread.pick
                 }
-                if (again.normalized != first.normalized || again.kind != first.kind)
+                if (!WechatName.equivalent(again.normalized, first.normalized) || again.kind != first.kind)
                     return Attempt(result(false, objectMatched = matched, objectName = objectName,
                         confirmedBy = confirmedBy,
                         failure = "确认后搜索结果已变化（现在是「${clip(again.text, 60)}」），未发送"))
@@ -615,6 +615,23 @@ object WechatName {
             if (Character.isLetterOrDigit(cp)) out.appendCodePoint(Character.toLowerCase(cp))
         }
         return out.toString()
+    }
+
+    /** OCR pairs this phone confuses consistently (observed 件→作 on WeChat titles).
+     *  Exactly one confused character may differ; anything more still fails closed. */
+    private val confused: Map<Char, Set<Char>> = mapOf('件' to setOf('作'), '作' to setOf('件'))
+
+    fun equivalent(a: String, b: String): Boolean {
+        if (a == b) return true
+        if (a.length != b.length || a.isEmpty()) return false
+        var diff = -1
+        for (i in a.indices) {
+            if (a[i] == b[i]) continue
+            if (diff >= 0) return false
+            diff = i
+        }
+        if (diff < 0) return true
+        return confused[a[diff]]?.contains(b[diff]) == true
     }
 }
 
