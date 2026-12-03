@@ -252,10 +252,12 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     private fun startGatewayWithRetry(attempt: Int = 0) {
         if (gateway.start() != null) return
         io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("GW", "bind failed, retry ${attempt + 1}")
-        if (attempt >= 10) return
+        if (attempt >= 60) return
+        // Old processes can linger for minutes after an update; keep asking,
+        // and let onResume kick it as well.
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
             { startGatewayWithRetry(attempt + 1) },
-            1000L + attempt * 500L,
+            5000L,
         )
     }
 
