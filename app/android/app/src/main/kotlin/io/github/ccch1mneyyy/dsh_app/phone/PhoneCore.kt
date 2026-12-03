@@ -1019,13 +1019,20 @@ class PhoneCore(
                 backgroundWidth = size.first
                 backgroundHeight = size.second
                 val frame = WechatOcrScale.toBaseline(WechatBackgroundOcr.frame(snap.text))
-                val first = (frame as? WechatOcrFrame.Lines)?.let { WechatResults.first(it.lines) }
-                    ?: return failure("后台屏没有识别到第一项结果")
-                if (first.normalized != expected.normalized || first.kind != expected.kind)
-                    return failure("后台屏搜索结果已变化（现在是「${WechatSend.clip(first.text, 60)}」），未发送")
-
-                val resultPoint = WechatOcrScale.toScreen(540, 465, backgroundWidth, backgroundHeight)
-                    ?: return failure("后台屏截图尺寸不可用")
+                val lines = (frame as? WechatOcrFrame.Lines)?.lines
+                    ?: return failure("后台屏没有识别到搜索结果")
+                // WeChat may put device rows (「已登录Windows电脑」) above the real
+                // contact; match the requested name anywhere in the result list.
+                val match = lines
+                    .filter { WechatName.normalize(it.text) == expected.normalized }
+                    .minByOrNull { kotlin.math.abs((it.top + it.bottom) / 2 - 465) }
+                    ?: return failure(
+                        "后台屏搜索结果里没有「${WechatSend.clip(expected.text, 40)}」，未发送",
+                    )
+                val resultPoint = WechatOcrScale.toScreen(
+                    (match.left + match.right) / 2, (match.top + match.bottom) / 2,
+                    backgroundWidth, backgroundHeight,
+                ) ?: return failure("后台屏截图尺寸不可用")
                 d.acceptVisualObservation(snap.id)
                 val opened = d.perform(PhoneAction.TapXY(snap.id, resultPoint.first, resultPoint.second))
                 if (!opened.ok) return failure(opened.message)
