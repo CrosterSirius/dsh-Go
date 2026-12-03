@@ -202,8 +202,8 @@ dependencies {
     implementation("org.tukaani:xz:1.10")
 
     // 不打扰模式 (phone/background): a shell-uid privileged display via Shizuku or self-ADB.
-    implementation("dev.rikka.shizuku:api:13.5.4")       // MIT
-    implementation("dev.rikka.shizuku:provider:13.5.4")  // MIT
+    implementation("dev.rikka.shizuku:api:13.1.5")       // MIT
+    implementation("dev.rikka.shizuku:provider:13.1.5")  // MIT
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1") // used under its Apache-2.0 option; pulls in spake2-android (LGPL-3.0)
     implementation("org.conscrypt:conscrypt-android:2.8.0")         // Apache-2.0: libadb TLS/pairing
     // MIT: self-signed adb client cert. The same jdk15to18 family libadb-android
