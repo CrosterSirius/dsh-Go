@@ -191,6 +191,14 @@ class MainActivity : FlutterActivity() {
         appChannel!!.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getTimeZoneId" -> result.success(TimeZone.getDefault().id)
+                "releasePhoneGateway" -> {
+                    PhoneControl.get(this).releaseGatewayPort()
+                    result.success(null)
+                }
+                "restartPhoneGateway" -> {
+                    PhoneControl.get(this).restartGatewayPort()
+                    result.success(null)
+                }
                 "controlTurnActive" -> {
                     PhoneControl.controlTurnActiveChanged(call.arguments as? Boolean ?: false)
                     result.success(null)

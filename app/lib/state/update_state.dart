@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart' show MissingPluginException, appFlavor;
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, appFlavor;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1122,6 +1122,9 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       // Last look before the handoff: the digest the bytes were checked
       // against is still the one the offer on screen names.
       if (!bound()) return await conflict();
+      // The installed process keeps 8787 until it is replaced; let the new one
+      // bind it right away instead of losing the gateway to a stale listener.
+      await const MethodChannel('dsh/app').invokeMethod<void>('releasePhoneGateway').catchError((Object _) {});
       if (route != UpdateInstallRoute.system) {
         final versionCode = inspection.versionCode;
         if (versionCode == null || versionCode <= 0 || (state.current.build != null && versionCode <= state.current.build!)) {
@@ -1183,6 +1186,8 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         });
       }
       final result = await _installer.install(apk.file.path);
+      // Cancelled or failed install: this process lives on and needs its port.
+      unawaited(const MethodChannel('dsh/app').invokeMethod<void>('restartPhoneGateway').catchError((Object _) {}));
       if (!owns() || state.task != UpdateTaskPhase.installing) return;
       // Handed over under the offer then on screen. Another digest named since
       // can't take it back from the system; unfinished, it is thrown away.

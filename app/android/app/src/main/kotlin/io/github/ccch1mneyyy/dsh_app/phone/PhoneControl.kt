@@ -236,6 +236,17 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }, ::prepareSkillRpc)
 
+    /** An update is about to replace this process: let go of 8787 first. */
+    fun releaseGatewayPort() {
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("GW", "released for update")
+        gateway.stop()
+    }
+
+    /** The update did not restart us (cancelled/failed): bind the port again. */
+    fun restartGatewayPort() {
+        startGatewayWithRetry()
+    }
+
     /** Binds the gateway, retrying a moment when the port is still held by the
      *  process this one replaced (an in-app update hands over 8787 briefly). */
     private fun startGatewayWithRetry(attempt: Int = 0) {
