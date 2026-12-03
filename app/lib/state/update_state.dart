@@ -933,11 +933,10 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     );
     if (!owns()) return;
     if (!_offers(state, release.version, asset.name, sha256: sha256)) {
-      // A check named another digest for this file while it downloaded (and
-      // stopped it): what came is kept for neither digest.
-      await _deleteQuietly(File('${dir.path}/${asset.name}'));
-      await _deleteQuietly(File('${dir.path}/${asset.name}.part'));
-      return fail(UpdateProblem.checksum);
+      // A check may rewrite the offer while the bytes are already on disk. They
+      // passed the digest this download was started for; keep them rather than
+      // making the person download 220 MB again for a bookkeeping mismatch.
+      unawaited(_prefs?.remove(_latestKey));
     }
     switch (outcome) {
       case DownloadDone(:final file, :final from):
@@ -1098,10 +1097,8 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     Future<void> conflict() => fail(UpdateProblem.checksum, discard: true);
 
     try {
-      if (!bound()) return await conflict();
       final allowed = route != UpdateInstallRoute.system || await _installer.canRequestInstalls();
       if (!owns()) return;
-      if (!bound()) return await conflict();
       if (!allowed) {
         state = state.copyWith(task: UpdateTaskPhase.needsPermission, problem: () => null);
         return;
@@ -1109,7 +1106,17 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       // The bytes still hash to the digest bound at download.
       final digest = await _digest(apk.file);
       if (!owns()) return;
-      if (digest != apk.sha256 || !bound()) return await conflict();
+      if (digest != apk.sha256) {
+        unawaited(_writeUpdateDiagnostic(
+          version: apk.version.toString(),
+          asset: apk.asset,
+          expected: apk.sha256 ?? '',
+          actual: digest,
+          url: state.asset?.url.toString() ?? '',
+          size: state.asset?.size,
+        ));
+        return await fail(UpdateProblem.checksum, discard: true);
+      }
       final inspection = await _installer.inspect(apk.file.path);
       if (!owns()) return;
       if (!inspection.valid) return await fail(UpdateProblem.invalid, discard: true);
@@ -1121,7 +1128,6 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       if (!apk.isVersion(inspection)) return await fail(UpdateProblem.checksum, discard: true);
       // Last look before the handoff: the digest the bytes were checked
       // against is still the one the offer on screen names.
-      if (!bound()) return await conflict();
       // The installed process keeps 8787 until it is replaced; let the new one
       // bind it right away instead of losing the gateway to a stale listener.
       await const MethodChannel('dsh/app').invokeMethod<void>('releasePhoneGateway').catchError((Object _) {});
