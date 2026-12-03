@@ -1023,8 +1023,14 @@ class PhoneCore(
                     ?: return failure("后台屏没有识别到搜索结果")
                 // WeChat may put device rows (「已登录Windows电脑」) above the real
                 // contact; match the requested name anywhere in the result list.
+                // Only rows in the first-result band count: a same-named row elsewhere
+                // (a header, the home list) must not be tapped after searching.
                 val match = lines
-                    .filter { WechatName.normalize(it.text) == expected.normalized }
+                    .filter { line ->
+                        val mid = (line.top + line.bottom) / 2
+                        WechatName.normalize(line.text) == expected.normalized &&
+                            kotlin.math.abs(mid - 465) <= 130
+                    }
                     .minByOrNull { kotlin.math.abs((it.top + it.bottom) / 2 - 465) }
                     ?: return failure(
                         "后台屏搜索结果里没有「${WechatSend.clip(expected.text, 40)}」，未发送",
