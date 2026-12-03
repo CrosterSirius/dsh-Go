@@ -599,7 +599,14 @@ object WechatName {
      * 必须完全相等，禁止包含匹配；`小甜甜❤️` 与 `小甜甜` 相等，`小甜甜（客户）` 不相等。
      */
     fun normalize(raw: String): String {
-        val nfkc = Normalizer.normalize(raw, Normalizer.Form.NFKC)
+        // OCR on WeChat titles mixes traditional forms (輸/傳/聞…): fold them first so
+        // 「文件传输助手」 still matches 「文作传輸助手」's script, not just its codepoints.
+        val folded = try {
+            android.icu.text.Transliterator.getInstance("Traditional-Simplified").transliterate(raw)
+        } catch (_: Throwable) {
+            raw
+        }
+        val nfkc = Normalizer.normalize(folded, Normalizer.Form.NFKC)
         val out = StringBuilder(nfkc.length)
         var i = 0
         while (i < nfkc.length) {
