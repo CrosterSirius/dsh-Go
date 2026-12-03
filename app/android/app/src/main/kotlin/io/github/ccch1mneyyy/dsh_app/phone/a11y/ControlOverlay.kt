@@ -827,8 +827,9 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
      * 本地 YOYO 执行没有会话，用 [voiceGlow] 单独点亮同一圈光。
      */
     internal fun refreshBeam() {
+        // A live task (capsule/island status) or a local YOYO run is what lights the
+        // beam; the conversation's turn flag only matters for stopping it early.
         val on = edgeGlow && (statusText != null || voiceGlow) &&
-            (PhoneControl.turnActive || PhoneControl.voiceGlow) &&
             !captureHidden && !passThrough && !stoppedNote && !destroying
         // The beam owns its own window; the capsule attaches it, but the island
         // replaces the capsule, so make sure it exists before switching it on.
