@@ -525,8 +525,13 @@ class SshHostLink implements HostLink {
   }
 
   Future<void> _keepAliveTick() async {
-    if (!await _ping(keepAliveTimeout)) return;
+    // The mux carries its own heartbeat (every 2 s) and detects a dead link
+    // far faster than an SSH-level ping. While it is connected — foreground
+    // or background — this ping is pure redundancy, so it only runs when the
+    // mux is not connected.
     final mux = _client?.mux.state;
+    if (mux == DshConnectionState.connected) return;
+    if (!await _ping(keepAliveTimeout)) return;
     if (mux == DshConnectionState.connecting || mux == DshConnectionState.reconnecting) await _probeDsh();
   }
 
