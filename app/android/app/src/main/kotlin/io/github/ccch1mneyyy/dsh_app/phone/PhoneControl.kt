@@ -236,6 +236,34 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }, ::prepareSkillRpc)
 
+    private val dndRestore = android.os.Handler(android.os.Looper.getMainLooper())
+    private var dndAttempts = 0
+
+    /** Retries the saved 不打扰 connection until it is ready: a launch-time attempt
+     *  often races the Android-shell bind and comes back transportBusy. */
+    fun ensureDndAutoRestore() {
+        val prefs = app.getSharedPreferences("dsh_phone", android.content.Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("dnd_auto_restore", false)) return
+        val mode = prefs.getString("dnd_auto_mode", "shizuku") ?: "shizuku"
+        dndAttempts = 0
+        fun attempt() {
+            try {
+                val ready = background.status()["ready"] == true
+                if (ready) { dndAttempts = 0; return }
+                if (dndAttempts >= 24) return
+                dndAttempts += 1
+                val result = background.setBackgroundMode(mode)
+                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                    "DND", "auto restore attempt $dndAttempts ok=${result["ok"]} reason=${result["reason"] ?: result["reasonCode"]}",
+                )
+                if (result["ok"] != true) dndRestore.postDelayed({ attempt() }, 5_000)
+            } catch (error: Exception) {
+                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("DND", "auto restore failed: ${error.javaClass.simpleName}")
+            }
+        }
+        dndRestore.post { attempt() }
+    }
+
     private var lastShizukuAsk = 0L
 
     /** Shizuku granted nothing to this app (a reinstall/update resets it): ask while

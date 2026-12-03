@@ -117,6 +117,7 @@ class MainActivity : FlutterActivity() {
         inForeground = true
         io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek()?.restartGatewayPort()
         io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek()?.maybeRequestShizukuPermission()
+        io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek()?.ensureDndAutoRestore()
         // Another app may have been changed meanwhile.
         textActions?.forget()
         // Coming back counts as activity: the first frames may not be scheduled yet.
