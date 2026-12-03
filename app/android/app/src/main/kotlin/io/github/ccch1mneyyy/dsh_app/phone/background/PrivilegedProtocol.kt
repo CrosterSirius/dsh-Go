@@ -156,6 +156,7 @@ object Proto {
     const val IMAGE_OMITTED = "imageOmitted"
     const val APP_LABEL = "appLabel"
     const val FG_PKG = "foregroundPkg"
+    const val TOP_ACTIVITY = "topActivity"
     // The app the task opened (request), and where it is when it is not the one on top (reply:
     // a TargetIdentity.Placement wire value).
     const val OPENED_PKG = "openedPkg"

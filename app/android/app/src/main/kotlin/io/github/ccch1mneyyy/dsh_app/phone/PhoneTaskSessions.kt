@@ -357,11 +357,26 @@ class PhoneTaskSessions(
             // Replay already froze an existing ready driver before acquiring its leases.
             // The ordinary path may bootstrap; replay must never restore/connect/open here.
             if (PhoneScreen.BACKGROUND in call.screens && replay == null) {
-                prepareBackground(task, owner)?.let { return ToolOutput(it, isError = true) }
+                val backgroundFailure = prepareBackground(task, owner)
+                if (backgroundFailure != null) {
+                    // auto 的后台准备失败时保留主屏租约，交给 WechatSend 改走前台；显式
+                    // background 仍失败关闭，不能静默换成前台。
+                    if (call.wechatAutoBackground && PhoneScreen.MAIN in call.screens) {
+                        call.screens = call.screens - PhoneScreen.BACKGROUND
+                        call.wechatBackgroundSkipped = true
+                    } else return ToolOutput(wechatFailure(call, backgroundFailure), isError = true)
+                }
                 if (remainingMs(admission) <= 0) return deadlineOutput()
             }
-            val failure = awaitResources(admission, call)
-            if (failure != null) return ToolOutput(failure, isError = true)
+            var failure = awaitResources(admission, call)
+            if (failure != null && call.wechatAutoBackground &&
+                PhoneScreen.BACKGROUND in call.screens && PhoneScreen.MAIN in call.screens) {
+                // 后台槽位在准备之后被别的任务占满时，auto 仍保留主屏租约改走前台。
+                call.screens = call.screens - PhoneScreen.BACKGROUND
+                call.wechatBackgroundSkipped = true
+                failure = awaitResources(admission, call)
+            }
+            if (failure != null) return ToolOutput(wechatFailure(call, failure), isError = true)
             val selected = synchronized(lock) {
                 if (remainingMs(admission) <= 0) return deadlineOutput()
                 if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
@@ -458,6 +473,12 @@ class PhoneTaskSessions(
         task.waitingSince = null
         task.waitingOwner = null
     }
+
+    /** 微信盲发的对外契约是 JSON；租约/后台准备失败也必须包成 ok:false + failure。 */
+    private fun wechatFailure(call: PhoneCore.PreparedCall, reason: String): String =
+        if (call.name == PhoneToolCatalog.WECHAT_SEND)
+            Json.write(WechatSendResult.invalid(reason).toMap())
+        else reason
 
     private fun awaitResources(a: Admission, call: PhoneCore.PreparedCall): String? {
         val needed = call.screens

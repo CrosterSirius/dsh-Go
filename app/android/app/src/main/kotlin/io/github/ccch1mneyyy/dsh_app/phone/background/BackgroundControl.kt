@@ -222,6 +222,9 @@ class BackgroundControl private constructor(context: Context) {
 
     private fun androidOk(): Boolean = Build.VERSION.SDK_INT >= BackgroundPolicy.MIN_SDK
 
+    /** auto 选路只判断“已开通且系统支持”；真正连接/占用槽位仍由 prepareForTask 决定。 */
+    internal fun availableForNewTask(): Boolean = mode != "off" && androidOk() && !selectingResource
+
     // ---- status ------------------------------------------------------------
 
     /** The `background` sub-map of the `dsh/phone` `status` method. */

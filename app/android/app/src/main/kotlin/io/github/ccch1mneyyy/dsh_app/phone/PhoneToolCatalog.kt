@@ -173,7 +173,10 @@ object PhoneToolCatalog {
                 // l10n:keep agent tool catalog
                 "不一致时按 confirm 语音确认，确认后重新截图复核同一项。不 force-stop、不盲点、不把搜索建议当联系人；" +
                 // l10n:keep agent tool catalog
-                "任何不确定都失败关闭。返回 JSON：ok/objectMatched/sent/confirmedBy/failure/objectName/ms。",
+                "任何不确定都失败关闭。display 默认 auto：不打扰模式可用时走后台屏，否则切前台；" +
+                // l10n:keep agent tool catalog
+                "background 失败只回落前台（auto）或返回 ok:false（显式）。" +
+                "返回 JSON：ok/objectMatched/sent/confirmedBy/failure/objectName/ms。",
             linkedMapOf(
                 // l10n:keep agent tool catalog
                 "name" to str("目标联系人或功能名称，如 文件传输助手"),
@@ -185,6 +188,10 @@ object PhoneToolCatalog {
                 "confirm" to enum(listOf("never", "voice", "always"),
                     // l10n:keep agent tool catalog
                     "never 名称一致直接发；voice 名称不一致才问；always 每次都问；默认 voice"),
+                // l10n:keep agent tool catalog
+                "display" to enum(listOf("foreground", "background", "auto"),
+                    // l10n:keep agent tool catalog
+                    "foreground 切微信前台发送；background 用不打扰后台屏且 DSH 保持前台；auto 默认"),
             ),
             listOf("name", "text"),
         ),

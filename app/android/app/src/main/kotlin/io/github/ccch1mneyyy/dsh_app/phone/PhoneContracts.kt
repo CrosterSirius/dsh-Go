@@ -222,6 +222,13 @@ interface PhoneDriver {
 
     /** Package of the app in front on this screen, if known (for per-app approval and deny lists). */
     fun foregroundPackage(): String?
+
+    /** 微信盲发后台屏：返回/删除/粘贴/回车等固定系统键；主屏驱动不支持。 */
+    fun wechatKey(key: WechatBackgroundKey): ActionResult =
+        ActionResult(false, "当前屏幕不支持该按键")
+
+    /** 当前屏幕顶层 Activity 类名；未知返回 null。 */
+    fun wechatActivity(): String? = null
 }
 
 data class ConfirmRequest(

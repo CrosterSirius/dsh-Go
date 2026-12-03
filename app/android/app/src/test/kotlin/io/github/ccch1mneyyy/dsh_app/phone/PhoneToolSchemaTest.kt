@@ -105,8 +105,18 @@ class PhoneToolSchemaTest {
         assertTrue((days["description"] as String).contains("1=周一 … 7=周日"))
         val wechat = PhoneToolCatalog.tools.single { it.name == PhoneToolCatalog.WECHAT_SEND }
         assertEquals(listOf("name", "text"), wechat.required)
-        assertEquals(listOf("name", "text", "pinyin", "confirm"), wechat.properties.keys.toList())
+        assertEquals(listOf("name", "text", "pinyin", "confirm", "display"), wechat.properties.keys.toList())
         assertEquals(listOf("never", "voice", "always"), (wechat.properties["confirm"] as Map<*, *>)["enum"])
+        assertEquals(listOf("foreground", "background", "auto"), (wechat.properties["display"] as Map<*, *>)["enum"])
+    }
+
+    @Test fun wechatDisplayControlsAdmissionWithoutGuessingTheScreen() {
+        fun screens(display: String) = (core.requiredScreens(PhoneToolCatalog.WECHAT_SEND,
+            mapOf<String, Any?>("name" to "文件传输助手", "text" to "hi", "display" to display)) as Either.Right).value
+        assertEquals(listOf(PhoneScreen.MAIN), screens("foreground"))
+        assertEquals(listOf(PhoneScreen.BACKGROUND), screens("background"))
+        // 测试环境没有开不打扰模式；auto 必须回落到主屏，而不是把后台屏当作已就绪。
+        assertEquals(listOf(PhoneScreen.MAIN), screens("auto"))
     }
 
     @Test fun calendarQueryUsesPhoneZoneAndDoesNotNeedAScreen() {

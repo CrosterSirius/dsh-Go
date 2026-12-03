@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone
 
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * 微信盲发：拼音搜索 → 截图 + 本机 OCR 核对第一项 → 名称完全一致才点开发送。
@@ -24,6 +25,25 @@ class WechatSend(
         fun defaultPinyin(name: String): String? = WechatPinyin.of(name)
         /** 任务仍属于当前 owner；暂停/停止后不再发送。 */
         fun isCurrent(): Boolean = true
+
+        /** 不打扰模式是否已开通；auto 只用它选路，不在这里启动通道。 */
+        fun backgroundAvailable(): Boolean = false
+        /** 在后台屏打开微信；null 表示成功，否则返回失败原因。 */
+        fun backgroundOpen(): String? = "不打扰模式（后台屏）不可用"
+        /** 在后台屏点搜索并输入拼音；null 表示成功，否则返回失败原因。 */
+        fun backgroundSearch(pinyin: String): String? = "不打扰模式（后台屏）不可用"
+        /** 后台屏一帧 OCR；坐标是虚拟屏像素，由 [WechatOcrScale] 归一化。 */
+        fun backgroundOcr(): WechatOcrFrame = WechatOcrFrame.Unavailable("不打扰模式（后台屏）不可用")
+        /** 后台屏发送；[expected] 是本次已核对的第一项，防止点开前结果变化。 */
+        fun backgroundSend(text: String, expected: WechatPick): WechatBackgroundSend =
+            WechatBackgroundSend(false, false, "不打扰模式（后台屏）不可用")
+
+        /** 前台执行前获取 WakeLock 并确保 LinkKeepAliveService 已启动。 */
+        fun foregroundBegin(): Boolean = true
+        /** 前台执行结束或失败后释放 WakeLock。 */
+        fun foregroundEnd() {}
+        /** 用 am start 把 DSH Go 切回前台，并等 300ms；返回是否启动成功。 */
+        fun returnToDsh(): Boolean = false
     }
 
     private sealed interface Scan {
@@ -31,130 +51,223 @@ class WechatSend(
         data class Failed(val reason: String) : Scan
     }
 
-    fun run(request: WechatSendRequest): WechatSendResult {
-        val started = elapsedMs()
+    private class Attempt(val result: WechatSendResult, val fallback: Boolean = false)
+
+    /** 一次调用的公共状态；display 只影响搜索、OCR 和发送原语。 */
+    private inner class RunContext(
+        private val request: WechatSendRequest,
+        private val started: Long,
+    ) {
+        private val target = WechatName.normalize(request.name)
+        private lateinit var pinyin: String
+
         fun result(ok: Boolean, objectMatched: Boolean = false, sent: Boolean = false,
                    confirmedBy: String? = null, failure: String? = null, objectName: String? = null) =
             WechatSendResult(ok, objectMatched, sent, confirmedBy, failure, objectName,
                 (elapsedMs() - started).coerceAtLeast(0))
 
-        val target = WechatName.normalize(request.name)
-        if (target.isEmpty()) return result(false, failure = "目标名称去掉符号后为空，未发送")
-        if (!host.isCurrent()) return result(false, failure = "任务已停止，未发送")
-        val pinyin = request.pinyin ?: host.defaultPinyin(request.name)
-            ?: return result(false, failure = "无法把「${clip(request.name, 40)}」转成拼音；请显式提供 pinyin，未发送")
-        if (!WechatSendRequest.PINYIN.matches(pinyin))
-            return result(false, failure = "拼音只能包含小写字母和数字，未发送")
-
-        // 一条 shell：打开微信 → 分辨率/前台校验 → 点搜索 → 清空 → 输入拼音。
-        val search = host.shell(searchCommand(pinyin), SEARCH_TIMEOUT_MS)
-        if (!search.ok) return result(false, failure = searchFailure(search))
-        if (!host.isCurrent()) return result(false, failure = "任务已停止，未发送")
-
-        val first = when (val read = scan()) {
-            is Scan.Failed -> return result(false, failure = read.reason)
-            is Scan.Found -> read.pick
+        /** 后台通道异常按失败关闭处理；中断仍向上抛，交给任务停止流程。 */
+        private inline fun <T> backgroundOr(default: T, block: () -> T): T = try {
+            block()
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (_: Exception) {
+            default
         }
-        val objectName = clip(first.text, 60)
-        val matched = first.normalized == target
-        var confirmedBy: String? = null
 
-        // 只有“名称完全一致 + 第一项确认属于功能/联系人分组”才走自动发送。
-        val auto = matched && first.kind.sendable && request.confirm != WechatConfirm.ALWAYS
-        if (!auto) {
-            if (request.confirm == WechatConfirm.NEVER) {
-                val why = when {
-                    !matched -> "第一项是「$objectName」，不是「${clip(request.name, 60)}」"
-                    !first.kind.sendable -> "无法确认第一项「$objectName」是联系人（可能是搜索建议）"
-                    else -> "当前确认模式不允许自动发送"
+        fun execute(): WechatSendResult {
+            if (target.isEmpty()) return result(false, failure = "目标名称去掉符号后为空，未发送")
+            if (!host.isCurrent()) return result(false, failure = "任务已停止，未发送")
+            pinyin = request.pinyin ?: host.defaultPinyin(request.name)
+                ?: return result(false, failure = "无法把「${clip(request.name, 40)}」转成拼音；请显式提供 pinyin，未发送")
+            if (!WechatSendRequest.PINYIN.matches(pinyin))
+                return result(false, failure = "拼音只能包含小写字母和数字，未发送")
+
+            return when (request.display) {
+                WechatDisplay.FOREGROUND -> foreground()
+                WechatDisplay.BACKGROUND -> background().result
+                WechatDisplay.AUTO -> {
+                    if (!backgroundOr(false) { host.backgroundAvailable() }) foreground() else {
+                        val attempt = background()
+                        if (attempt.fallback) foreground() else attempt.result
+                    }
                 }
-                return result(false, objectMatched = matched, objectName = objectName,
-                    failure = "$why；confirm=never，未发送")
             }
-            if (!host.isCurrent()) return result(false, objectMatched = matched, objectName = objectName,
-                failure = "任务已停止，未发送")
-            val voice = host.voice()
-            if (!voice.speak(confirmationPrompt(first, request, matched)))
-                return result(false, objectMatched = matched, objectName = objectName,
-                    failure = "语音播报不可用，未发送")
-            val heard = voice.listen(VOICE_LISTEN_MS)
-            val words = heard.transcript?.trim().orEmpty()
-            if (words.isEmpty()) return result(false, objectMatched = matched, objectName = objectName,
-                failure = "没有听清确认（${heard.failure ?: "超时"}），未发送")
-            when (WechatConfirmationWords.classify(words)) {
-                WechatConfirmation.CANCEL -> return result(false, objectMatched = matched,
-                    objectName = objectName, failure = "已取消发送（听到「${clip(words, 20)}」）")
-                WechatConfirmation.AMBIGUOUS -> return result(false, objectMatched = matched,
-                    objectName = objectName, failure = "没听清确认（听到「${clip(words, 20)}」），未发送")
-                WechatConfirmation.CONFIRM -> Unit
-            }
-            confirmedBy = "voice"
-            if (!host.isCurrent()) return result(false, objectMatched = matched, objectName = objectName,
-                confirmedBy = confirmedBy, failure = "任务已停止，未发送")
-
-            // 确认后重新截图 + OCR；用户确认的是刚才播报的 X，所以复核 X 本身没变即可发送，
-            // 不要求 X 等于 Y（否则“不是 Y 也确认”这条路径永远发不出去）。
-            val again = when (val reread = scan()) {
-                is Scan.Failed -> return result(false, objectMatched = matched, objectName = objectName,
-                    confirmedBy = confirmedBy, failure = "确认后复核失败：${reread.reason}，未发送")
-                is Scan.Found -> reread.pick
-            }
-            if (again.normalized != first.normalized || again.kind != first.kind)
-                return result(false, objectMatched = matched, objectName = objectName,
-                    confirmedBy = confirmedBy,
-                    failure = "确认后搜索结果已变化（现在是「${clip(again.text, 60)}」），未发送")
-        } else {
-            confirmedBy = "name"
         }
 
-        if (!host.isCurrent()) return result(false, objectMatched = matched, objectName = objectName,
-            confirmedBy = confirmedBy, failure = "任务已停止，未发送")
-        if (!host.copyToClipboard(request.text))
-            return result(false, objectMatched = matched, objectName = objectName,
-                confirmedBy = confirmedBy, failure = "写剪贴板失败，未发送")
+        /** 前台模式：全程持有 WakeLock/保活服务，结束时无论成败都回 DSH Go 再释放。 */
+        private fun foreground(): WechatSendResult {
+            if (!host.foregroundBegin())
+                return result(false, failure = "无法保持 DSH Go 前台（WakeLock/保活服务未就绪），未发送")
+            return try {
+                flow(WechatDisplay.FOREGROUND).result
+            } finally {
+                try {
+                    host.returnToDsh()
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } catch (_: Exception) {
+                    // 回前台失败不能覆盖真正的发送结果；PhoneControl 已经尽力 am start。
+                } finally {
+                    host.foregroundEnd()
+                }
+            }
+        }
 
-        // 点结果 → 只有当前焦点确实是 ChattingUI 才输入、粘贴、回车；最后再校验一次 ChattingUI。
-        val send = host.shell(sendCommand(), SEND_TIMEOUT_MS)
-        if (send.output.contains(MARK_NOT_CHATTING))
-            return result(false, objectMatched = matched, objectName = objectName,
-                confirmedBy = confirmedBy, failure = "点击第一项后没有进入聊天页；未输入、未发送")
-        if (!send.ok) return result(false, objectMatched = matched, objectName = objectName,
-            confirmedBy = confirmedBy,
-            failure = "发送命令失败（${send.errorCode ?: "exit"}）；消息可能已发出，请人工核对")
-        if (!send.output.contains(CHATTING_UI))
-            return result(false, objectMatched = matched, sent = true, objectName = objectName,
+        private fun background(): Attempt = flow(WechatDisplay.BACKGROUND)
+
+        private fun flow(display: WechatDisplay): Attempt {
+            if (display == WechatDisplay.BACKGROUND) {
+                backgroundOr("后台屏操作异常") { host.backgroundOpen() }?.let {
+                    return Attempt(result(false, failure = "后台屏打开微信失败：$it；未发送"), fallback = true)
+                }
+                backgroundOr("后台屏操作异常") { host.backgroundSearch(pinyin) }?.let {
+                    return Attempt(result(false, failure = "后台屏搜索失败：$it；未发送"), fallback = true)
+                }
+            } else {
+                // 一条 shell：打开微信 → 分辨率/前台校验 → 点搜索 → 清空 → 输入拼音。
+                val search = host.shell(searchCommand(pinyin), SEARCH_TIMEOUT_MS)
+                if (!search.ok) return Attempt(result(false, failure = searchFailure(search)))
+            }
+            if (!host.isCurrent()) return Attempt(result(false, failure = "任务已停止，未发送"))
+
+            val first = when (val read = scan(display)) {
+                is Scan.Failed -> return Attempt(
+                    result(false, failure = read.reason),
+                    fallback = display == WechatDisplay.BACKGROUND,
+                )
+                is Scan.Found -> read.pick
+            }
+            val objectName = clip(first.text, 60)
+            val matched = first.normalized == target
+            var confirmedBy: String? = null
+            var announced = first
+
+            // 只有“名称完全一致 + 第一项确认属于功能/联系人分组”才走自动发送。
+            val auto = matched && first.kind.sendable && request.confirm != WechatConfirm.ALWAYS
+            if (!auto) {
+                if (request.confirm == WechatConfirm.NEVER) {
+                    val why = when {
+                        !matched -> "第一项是「$objectName」，不是「${clip(request.name, 60)}」"
+                        !first.kind.sendable -> "无法确认第一项「$objectName」是联系人（可能是搜索建议）"
+                        else -> "当前确认模式不允许自动发送"
+                    }
+                    return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                        failure = "$why；confirm=never，未发送"))
+                }
+                if (!host.isCurrent()) return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                    failure = "任务已停止，未发送"))
+                val voice = host.voice()
+                if (!voice.speak(confirmationPrompt(first, request, matched)))
+                    return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                        failure = "语音播报不可用，未发送"))
+                val heard = voice.listen(VOICE_LISTEN_MS)
+                val words = heard.transcript?.trim().orEmpty()
+                if (words.isEmpty()) return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                    failure = "没有听清确认（${heard.failure ?: "超时"}），未发送"))
+                when (WechatConfirmationWords.classify(words)) {
+                    WechatConfirmation.CANCEL -> return Attempt(result(false, objectMatched = matched,
+                        objectName = objectName, failure = "已取消发送（听到「${clip(words, 20)}」）"))
+                    WechatConfirmation.AMBIGUOUS -> return Attempt(result(false, objectMatched = matched,
+                        objectName = objectName, failure = "没听清确认（听到「${clip(words, 20)}」），未发送"))
+                    WechatConfirmation.CONFIRM -> Unit
+                }
+                confirmedBy = "voice"
+                if (!host.isCurrent()) return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                    confirmedBy = confirmedBy, failure = "任务已停止，未发送"))
+
+                // 确认后重新截图 + OCR；用户确认的是刚才播报的 X，所以复核 X 本身没变即可发送，
+                // 不要求 X 等于 Y（否则“不是 Y 也确认”这条路径永远发不出去）。
+                val again = when (val reread = scan(display)) {
+                    is Scan.Failed -> return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                        confirmedBy = confirmedBy, failure = "确认后复核失败：${reread.reason}，未发送"),
+                        fallback = display == WechatDisplay.BACKGROUND)
+                    is Scan.Found -> reread.pick
+                }
+                if (again.normalized != first.normalized || again.kind != first.kind)
+                    return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                        confirmedBy = confirmedBy,
+                        failure = "确认后搜索结果已变化（现在是「${clip(again.text, 60)}」），未发送"))
+                announced = again
+            } else {
+                confirmedBy = "name"
+            }
+
+            if (!host.isCurrent()) return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                confirmedBy = confirmedBy, failure = "任务已停止，未发送"))
+            if (!host.copyToClipboard(request.text))
+                return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                    confirmedBy = confirmedBy, failure = "写剪贴板失败，未发送"))
+
+            if (display == WechatDisplay.BACKGROUND) {
+                // 发送阶段异常无法证明没有按过发送；按“可能已发”失败关闭，绝不自动回前台重发。
+                val sent = backgroundOr(
+                    WechatBackgroundSend(false, true, "后台屏发送异常；消息可能已发出，请人工核对"),
+                ) {
+                    host.backgroundSend(request.text, announced)
+                }
+                val ok = sent.ok && sent.sent
+                val why = when {
+                    ok -> null
+                    sent.failure != null -> sent.failure
+                    !sent.sent -> "后台屏没有按发送"
+                    else -> "后台屏发送失败"
+                }
+                return Attempt(
+                    result(ok, objectMatched = matched, sent = sent.sent, confirmedBy = confirmedBy,
+                        failure = why, objectName = objectName),
+                    fallback = !sent.sent,
+                )
+            }
+
+            // 点结果 → 只有当前焦点确实是 ChattingUI 才输入、粘贴、回车；最后再校验一次 ChattingUI。
+            val send = host.shell(sendCommand(), SEND_TIMEOUT_MS)
+            if (send.output.contains(MARK_NOT_CHATTING))
+                return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                    confirmedBy = confirmedBy, failure = "点击第一项后没有进入聊天页；未输入、未发送"))
+            if (!send.ok) return Attempt(result(false, objectMatched = matched, objectName = objectName,
                 confirmedBy = confirmedBy,
-                failure = "已按发送，但 3 秒内 dumpsys 未确认 ChattingUI；消息可能已发出，请人工核对")
-        return result(true, objectMatched = matched, sent = true, objectName = objectName,
-            confirmedBy = confirmedBy)
-    }
+                failure = "发送命令失败（${send.errorCode ?: "exit"}）；消息可能已发出，请人工核对"))
+            if (!send.output.contains(CHATTING_UI))
+                return Attempt(result(false, objectMatched = matched, sent = true, objectName = objectName,
+                    confirmedBy = confirmedBy,
+                    failure = "已按发送，但 3 秒内 dumpsys 未确认 ChattingUI；消息可能已发出，请人工核对"))
+            return Attempt(result(true, objectMatched = matched, sent = true, objectName = objectName,
+                confirmedBy = confirmedBy))
+        }
 
-    private fun scan(): Scan {
-        val frame = host.readOcr()
-        if (frame is WechatOcrFrame.Unavailable) return Scan.Failed("截图/OCR 失败：${frame.reason}")
-        val pick = WechatResults.first((frame as WechatOcrFrame.Lines).lines)
-            ?: return Scan.Failed("没有识别到坐标 $FIRST_RESULT_Y 附近的第一项结果")
-        return Scan.Found(pick)
-    }
+        private fun scan(display: WechatDisplay): Scan {
+            val raw = if (display == WechatDisplay.BACKGROUND)
+                backgroundOr(WechatOcrFrame.Unavailable("后台屏操作异常")) { host.backgroundOcr() }
+            else host.readOcr()
+            val frame = WechatOcrScale.toBaseline(raw)
+            if (frame is WechatOcrFrame.Unavailable) return Scan.Failed("截图/OCR 失败：${frame.reason}")
+            val pick = WechatResults.first((frame as WechatOcrFrame.Lines).lines)
+                ?: return Scan.Failed("没有识别到坐标 $FIRST_RESULT_Y 附近的第一项结果")
+            return Scan.Found(pick)
+        }
 
-    private fun searchFailure(result: WechatShellResult): String {
-        val size = result.output.lineSequence().firstOrNull { it.contains(MARK_SIZE) }
-            ?.substringAfter(MARK_SIZE)?.trim().orEmpty()
-        return when {
-            size.isNotEmpty() -> "当前屏幕 $size 不在 1080x2420 附近；坐标未校准，未操作"
-            result.output.contains(MARK_START_FAILED) -> "打开微信失败，未操作"
-            result.output.contains(MARK_NOT_FOREGROUND) -> "微信没有回到前台，未点搜索"
-            result.errorCode == "disabled" -> "Android Shell 未开启或未连接，未操作"
-            result.errorCode == "locked" -> "手机已锁屏，未操作"
-            result.errorCode == "unsupported" -> "这台手机没有可用的 Android Shell 通道，未操作"
-            result.errorCode == "confirmationUnavailable" -> "Android Shell 确认通道不可用，未操作"
-            result.errorCode == "confirmationDenied" -> "Android Shell 命令被拒绝，未操作"
-            result.errorCode == "cancelled" -> "命令被取消，未操作"
-            result.errorCode == "timeout" -> "搜索命令超时，结果不明；未继续"
-            !result.started -> "命令没有执行（${result.errorCode ?: "unknown"}），未操作"
-            else -> "打开微信或搜索失败（${result.errorCode ?: "exit"}），未继续"
+        private fun searchFailure(result: WechatShellResult): String {
+            val size = result.output.lineSequence().firstOrNull { it.contains(MARK_SIZE) }
+                ?.substringAfter(MARK_SIZE)?.trim().orEmpty()
+            return when {
+                size.isNotEmpty() -> "当前屏幕 $size 不在 1080x2420 附近；坐标未校准，未操作"
+                result.output.contains(MARK_START_FAILED) -> "打开微信失败，未操作"
+                result.output.contains(MARK_NOT_FOREGROUND) -> "微信没有回到前台，未点搜索"
+                result.errorCode == "disabled" -> "Android Shell 未开启或未连接，未操作"
+                result.errorCode == "locked" -> "手机已锁屏，未操作"
+                result.errorCode == "unsupported" -> "这台手机没有可用的 Android Shell 通道，未操作"
+                result.errorCode == "confirmationUnavailable" -> "Android Shell 确认通道不可用，未操作"
+                result.errorCode == "confirmationDenied" -> "Android Shell 命令被拒绝，未操作"
+                result.errorCode == "cancelled" -> "命令被取消，未操作"
+                result.errorCode == "timeout" -> "搜索命令超时，结果不明；未继续"
+                !result.started -> "命令没有执行（${result.errorCode ?: "unknown"}），未操作"
+                else -> "打开微信或搜索失败（${result.errorCode ?: "exit"}），未继续"
+            }
         }
     }
+
+    fun run(request: WechatSendRequest): WechatSendResult = RunContext(request, elapsedMs()).execute()
 
     private fun confirmationPrompt(first: WechatPick, request: WechatSendRequest, matched: Boolean): String = when {
         !matched -> "搜到第一个是『${clip(first.text, 40)}』，不是『${clip(request.name, 40)}』。确认发送吗？"
@@ -167,6 +280,10 @@ class WechatSend(
         const val SEND_TIMEOUT_MS = 45_000L
         const val VOICE_LISTEN_MS = 10_000L
 
+        /** 前台盲发坐标和 OCR 归一化的基准；后台屏坐标按实际截图等比换算。 */
+        const val BASE_WIDTH = 1080
+        const val BASE_HEIGHT = 2420
+
         internal const val FIRST_RESULT_Y = 465
         internal const val CHATTING_UI = "ChattingUI"
         internal const val MARK_START_FAILED = "DSH_WECHAT_START_FAILED"
@@ -174,7 +291,11 @@ class WechatSend(
         internal const val MARK_NOT_FOREGROUND = "DSH_WECHAT_NOT_FOREGROUND"
         internal const val MARK_NOT_CHATTING = "DSH_WECHAT_NOT_CHATTING"
 
-        private const val WECHAT_PACKAGE = "com.tencent.mm"
+        internal const val WECHAT_PACKAGE = "com.tencent.mm"
+        internal const val DSH_PACKAGE = "io.github.ccch1mneyyy.dsh_app"
+
+        /** 回到 DSH Go 后留给系统/Flutter 递送结果的 300ms。 */
+        const val RETURN_DELAY_MS = 300L
 
         /** 快速模式固定坐标（1080x2420 基准）；宽度必须 1080、高度允许少量差异，否则只回报不盲点。 */
         internal fun searchCommand(pinyin: String): String = buildString {
@@ -207,8 +328,16 @@ class WechatSend(
             append("sleep 1\n")
             append("input keyevent 66\n")
             append("sleep 3\n")
-            append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3")
+            append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3\n")
+            // 只在仍确认 ChattingUI 时按一次 BACK 收键盘；未确认就不按，避免退出会话。
+            append("if dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$CHATTING_UI'; then\n")
+            append("  input keyevent 4\n")
+            append("fi")
         }
+
+        /** 用 am start 把 DSH Go 切回前台；实现方负责 sleep(RETURN_DELAY_MS)。 */
+        internal fun returnCommand(): String =
+            "am start -n $DSH_PACKAGE/.MainActivity -f 0x34000000"
 
         internal fun shellResult(result: Map<String, Any?>): WechatShellResult {
             val started = result["started"] == true
@@ -237,6 +366,106 @@ class WechatSend(
     }
 }
 
+/** `wechat_send` 的显示选择；auto 在不打扰模式可用时走后台屏。 */
+enum class WechatDisplay {
+    FOREGROUND, BACKGROUND, AUTO;
+
+    companion object {
+        /** null 或未提供按 auto；大小写不敏感，其他值非法。 */
+        fun parse(value: String?): WechatDisplay? = when (value?.lowercase(Locale.ROOT)) {
+            null, "" -> AUTO
+            "foreground" -> FOREGROUND
+            "background" -> BACKGROUND
+            "auto" -> AUTO
+            else -> null
+        }
+    }
+}
+
+/** 后台屏微信盲发可用的系统键；不是模型 `key` 工具的参数。 */
+enum class WechatBackgroundKey(val wire: String) {
+    BACK("back"),
+    PASTE("paste"),
+    ENTER("enter"),
+    DELETE("delete"),
+    MOVE_END("moveEnd"),
+}
+
+/** 后台屏发送结果；`sent` 表示是否已经按过发送，失败回退必须看它。 */
+data class WechatBackgroundSend(
+    val ok: Boolean,
+    val sent: Boolean,
+    val failure: String? = null,
+    val chattingConfirmed: Boolean = false,
+)
+
+/** 把任意截图尺寸的 OCR 行换算到 1080x2420 基准，复用现有名称/第一项规则。 */
+object WechatOcrScale {
+    fun toBaseline(frame: WechatOcrFrame): WechatOcrFrame {
+        if (frame !is WechatOcrFrame.Lines) return frame
+        val width = frame.width ?: return frame
+        val height = frame.height ?: return frame
+        if (width <= 0 || height <= 0 ||
+            width == WechatSend.BASE_WIDTH && height == WechatSend.BASE_HEIGHT) return frame
+        val sx = WechatSend.BASE_WIDTH.toFloat() / width
+        val sy = WechatSend.BASE_HEIGHT.toFloat() / height
+        return WechatOcrFrame.Lines(
+            frame.lines.map {
+                WechatOcrLine(it.text,
+                    (it.left * sx).roundToInt(), (it.top * sy).roundToInt(),
+                    (it.right * sx).roundToInt(), (it.bottom * sy).roundToInt())
+            },
+            WechatSend.BASE_WIDTH,
+            WechatSend.BASE_HEIGHT,
+        )
+    }
+
+    /** 基准坐标换算到后台屏实际截图坐标；尺寸非法时返回 null，调用方失败关闭。 */
+    fun toScreen(x: Int, y: Int, width: Int, height: Int): Pair<Int, Int>? {
+        if (width <= 0 || height <= 0) return null
+        val sx = (x.toLong() * width / WechatSend.BASE_WIDTH).toInt()
+        val sy = (y.toLong() * height / WechatSend.BASE_HEIGHT).toInt()
+        return sx.coerceIn(0, width - 1) to sy.coerceIn(0, height - 1)
+    }
+}
+
+/**
+ * 解析后台屏 `screen` 文本里的本机 OCR 行，供后台盲发核对名称。
+ *
+ * 后台屏不发布结构化 OCR 给模型，但 `LocalOcrVisual` 会把每行写成
+ * `V1 "文字" box=[l,t,r,b)`；这里只解析这些本地行，不把文字外发，也不改变名称规则。
+ */
+object WechatBackgroundOcr {
+    private val SIZE = Regex("""截图像素\s*(\d+)\s*[×x]\s*(\d+)""")
+    private val LINE = Regex(
+        """V\d+\s+("(?:\\.|[^"\\])*")(?:[^\n]*?)\sbox=\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\)""",
+    )
+
+    fun size(text: String): Pair<Int, Int>? {
+        val match = SIZE.find(text) ?: return null
+        val width = match.groupValues[1].toIntOrNull() ?: return null
+        val height = match.groupValues[2].toIntOrNull() ?: return null
+        return if (width > 0 && height > 0) width to height else null
+    }
+
+    fun frame(text: String): WechatOcrFrame {
+        val size = size(text) ?: return WechatOcrFrame.Unavailable("后台屏没有返回截图尺寸")
+        val lines = LINE.findAll(text).mapNotNull { match ->
+            val value = runCatching { Json.parse(match.groupValues[1]) }.getOrNull() as? String
+                ?: return@mapNotNull null
+            if (value.isBlank()) return@mapNotNull null
+            val left = match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
+            val top = match.groupValues[3].toIntOrNull() ?: return@mapNotNull null
+            val right = match.groupValues[4].toIntOrNull() ?: return@mapNotNull null
+            val bottom = match.groupValues[5].toIntOrNull() ?: return@mapNotNull null
+            if (right <= left || bottom <= top || left < 0 || top < 0) return@mapNotNull null
+            WechatOcrLine(value, left, top, right, bottom)
+        }.toList()
+        if (lines.isEmpty()) return WechatOcrFrame.Unavailable("后台屏没有识别到文字")
+        return WechatOcrFrame.Lines(lines, size.first, size.second)
+    }
+}
+
 /** `wechat_send` 的确认策略。 */
 enum class WechatConfirm { NEVER, VOICE, ALWAYS }
 
@@ -246,13 +475,14 @@ data class WechatSendRequest(
     val text: String,
     val pinyin: String?,
     val confirm: WechatConfirm = WechatConfirm.VOICE,
+    val display: WechatDisplay = WechatDisplay.AUTO,
 ) {
     companion object {
         const val MAX_TEXT = 2000
         internal val PINYIN = Regex("[a-z0-9]{1,64}")
 
         fun parse(a: Args): WechatSendRequest? {
-            if (!a.onlyKeys("name", "text", "pinyin", "confirm")) return null
+            if (!a.onlyKeys("name", "text", "pinyin", "confirm", "display")) return null
             val name = a.text("name")?.trim() ?: return null
             if (name.isEmpty() || name.length > 64 || WechatName.normalize(name).isEmpty()) return null
             val text = a.text("text") ?: return null
@@ -268,7 +498,8 @@ data class WechatSendRequest(
                 "always" -> WechatConfirm.ALWAYS
                 else -> return null
             }
-            return WechatSendRequest(name, text, pinyin, confirm)
+            val display = WechatDisplay.parse(a.str("display")) ?: return null
+            return WechatSendRequest(name, text, pinyin, confirm, display)
         }
     }
 }
@@ -300,7 +531,13 @@ data class WechatSendResult(
 
 /** 本机截图 + 文字识别的结果；坐标已换算成屏幕像素。 */
 sealed interface WechatOcrFrame {
-    data class Lines(val lines: List<WechatOcrLine>) : WechatOcrFrame
+    /** [width]/[height] 是截图原始像素；null 表示调用方已按 1080x2420 基准给坐标。 */
+    data class Lines(
+        val lines: List<WechatOcrLine>,
+        val width: Int? = null,
+        val height: Int? = null,
+    ) : WechatOcrFrame
+
     data class Unavailable(val reason: String) : WechatOcrFrame
 }
 

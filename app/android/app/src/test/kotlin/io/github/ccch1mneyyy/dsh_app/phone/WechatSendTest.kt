@@ -13,11 +13,25 @@ class WechatSendTest {
         val timeouts = mutableListOf<Long>()
         val shellResults = mutableListOf<WechatShellResult>()
         val frames = mutableListOf<WechatOcrFrame>()
+        val backgroundFrames = mutableListOf<WechatOcrFrame>()
+        val backgroundSendResults = mutableListOf<WechatBackgroundSend>()
         val clipboard = mutableListOf<String>()
         val voice = FakeVoice()
+        val backgroundOpens = mutableListOf<String>()
+        val backgroundSearches = mutableListOf<String>()
+        val backgroundSends = mutableListOf<String>()
         var clipboardOk = true
         var pinyin: String? = "testpinyin"
         var current = true
+        var backgroundReady = false
+        var backgroundOpenFailure: String? = null
+        var backgroundOpenThrows = false
+        var backgroundSearchFailure: String? = null
+        var backgroundSendThrows = false
+        var foregroundBeginOk = true
+        var foregroundBegins = 0
+        var foregroundEnds = 0
+        var returnsToDsh = 0
 
         override fun shell(command: String, timeoutMs: Long): WechatShellResult {
             commands += command
@@ -36,6 +50,41 @@ class WechatSendTest {
         override fun voice(): WechatVoice = voice
         override fun defaultPinyin(name: String): String? = pinyin
         override fun isCurrent(): Boolean = current
+
+        override fun backgroundAvailable(): Boolean = backgroundReady
+
+        override fun backgroundOpen(): String? {
+            backgroundOpens += "open"
+            if (backgroundOpenThrows) throw IllegalStateException("boom")
+            return backgroundOpenFailure
+        }
+
+        override fun backgroundSearch(pinyin: String): String? {
+            backgroundSearches += pinyin
+            return backgroundSearchFailure
+        }
+
+        override fun backgroundOcr(): WechatOcrFrame = backgroundFrames.removeAt(0)
+
+        override fun backgroundSend(text: String, expected: WechatPick): WechatBackgroundSend {
+            backgroundSends += text
+            if (backgroundSendThrows) throw IllegalStateException("boom")
+            return backgroundSendResults.removeAt(0)
+        }
+
+        override fun foregroundBegin(): Boolean {
+            foregroundBegins++
+            return foregroundBeginOk
+        }
+
+        override fun foregroundEnd() {
+            foregroundEnds++
+        }
+
+        override fun returnToDsh(): Boolean {
+            returnsToDsh++
+            return true
+        }
     }
 
     private class FakeVoice : WechatVoice {
@@ -57,8 +106,9 @@ class WechatSendTest {
 
     private fun request(name: String = "小甜甜", text: String = "测试消息",
                         confirm: WechatConfirm = WechatConfirm.VOICE,
-                        pinyin: String? = null) =
-        WechatSendRequest(name, text, pinyin, confirm)
+                        pinyin: String? = null,
+                        display: WechatDisplay = WechatDisplay.AUTO) =
+        WechatSendRequest(name, text, pinyin, confirm, display)
 
     private fun line(text: String, top: Int = 450) = WechatOcrLine(text, 100, top, 800, top + 40)
 
@@ -267,6 +317,7 @@ class WechatSendTest {
         assertNull(WechatSendRequest.parse(Args(mapOf("name" to "小甜甜", "text" to "hi", "confirm" to "maybe"))))
         assertNull(WechatSendRequest.parse(Args(mapOf("name" to "小甜甜", "text" to "hi", "pinyin" to "abc def"))))
         assertNull(WechatSendRequest.parse(Args(mapOf("name" to "小甜甜", "text" to "hi", "extra" to 1))))
+        assertNull(WechatSendRequest.parse(Args(mapOf("name" to "小甜甜", "text" to "hi", "display" to "bogus"))))
         assertNull(WechatSendRequest.parse(Args(mapOf("name" to "小甜甜", "text" to "x".repeat(2001)))))
         val parsed = WechatSendRequest.parse(Args(mapOf(
             "name" to " 小甜甜 ", "text" to "hi", "pinyin" to "XIAOTIANTIAN", "confirm" to "always",
@@ -299,5 +350,180 @@ class WechatSendTest {
         assertTrue(send.contains("input keyevent 66"))
         assertFalse(search.contains("force-stop"))
         assertFalse(send.contains("force-stop"))
+        assertTrue(send.contains("input keyevent 4"))
+        assertTrue(send.indexOf("input keyevent 4") > send.indexOf("if dumpsys window"))
+        assertTrue(WechatSend.returnCommand().contains(WechatSend.DSH_PACKAGE))
+        assertTrue(WechatSend.returnCommand().contains("MainActivity"))
+    }
+
+    @Test fun displayArgumentSelectsAutoByDefault() {
+        assertEquals(WechatDisplay.AUTO, WechatDisplay.parse(null))
+        assertEquals(WechatDisplay.AUTO, WechatDisplay.parse(""))
+        assertEquals(WechatDisplay.AUTO, WechatDisplay.parse("AUTO"))
+        assertEquals(WechatDisplay.FOREGROUND, WechatDisplay.parse("foreground"))
+        assertEquals(WechatDisplay.BACKGROUND, WechatDisplay.parse("Background"))
+        assertNull(WechatDisplay.parse("bogus"))
+        val parsed = WechatSendRequest.parse(Args(mapOf(
+            "name" to "小甜甜", "text" to "hi", "display" to "background",
+        )))
+        assertEquals(WechatDisplay.BACKGROUND, parsed?.display)
+    }
+
+    @Test fun autoUsesBackgroundScreenWhenAvailable() {
+        val host = FakeHost().apply {
+            backgroundReady = true
+            backgroundFrames += functionFrame("文件传输助手")
+            backgroundSendResults += WechatBackgroundSend(true, true, chattingConfirmed = true)
+        }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertTrue(result.ok)
+        assertTrue(result.sent)
+        assertEquals("name", result.confirmedBy)
+        assertTrue(host.commands.isEmpty())
+        assertEquals(listOf("open"), host.backgroundOpens)
+        assertEquals(listOf("testpinyin"), host.backgroundSearches)
+        assertEquals(listOf("测试消息"), host.backgroundSends)
+        assertEquals(0, host.foregroundBegins)
+    }
+
+    @Test fun autoFallsBackToForegroundWhenBackgroundUnavailable() {
+        val host = FakeHost().apply {
+            shellResults += searchOk
+            shellResults += sendOk
+            frames += functionFrame("文件传输助手")
+        }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertTrue(result.ok)
+        assertEquals(2, host.commands.size)
+        assertTrue(host.backgroundOpens.isEmpty())
+        assertEquals(1, host.foregroundBegins)
+        assertEquals(1, host.foregroundEnds)
+        assertEquals(1, host.returnsToDsh)
+    }
+
+    @Test fun explicitBackgroundNeverFallsBackToForeground() {
+        val host = FakeHost().apply {
+            backgroundReady = false
+            backgroundOpenFailure = "启动失败"
+        }
+        val result = WechatSend(host).run(request("文件传输助手", display = WechatDisplay.BACKGROUND))
+        assertFalse(result.ok)
+        assertFalse(result.sent)
+        assertTrue(result.failure!!.contains("后台屏打开微信失败"))
+        assertEquals(1, host.backgroundOpens.size)
+        assertTrue(host.commands.isEmpty())
+        assertEquals(0, host.foregroundBegins)
+    }
+
+    @Test fun explicitForegroundIgnoresBackgroundAvailability() {
+        val host = FakeHost().apply {
+            backgroundReady = true
+            shellResults += searchOk
+            shellResults += sendOk
+            frames += functionFrame("文件传输助手")
+        }
+        val result = WechatSend(host).run(request("文件传输助手", display = WechatDisplay.FOREGROUND))
+        assertTrue(result.ok)
+        assertEquals(2, host.commands.size)
+        assertTrue(host.backgroundOpens.isEmpty())
+        assertEquals(1, host.foregroundBegins)
+    }
+
+    @Test fun autoFallsBackWhenBackgroundOpenFails() {
+        val host = FakeHost().apply {
+            backgroundReady = true
+            backgroundOpenFailure = "启动失败"
+            shellResults += searchOk
+            shellResults += sendOk
+            frames += functionFrame("文件传输助手")
+        }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertTrue(result.ok)
+        assertEquals(1, host.backgroundOpens.size)
+        assertEquals(2, host.commands.size)
+        assertEquals(1, host.foregroundBegins)
+    }
+
+    @Test fun autoFallsBackWhenBackgroundChannelThrows() {
+        val host = FakeHost().apply {
+            backgroundReady = true
+            backgroundOpenThrows = true
+            shellResults += searchOk
+            shellResults += sendOk
+            frames += functionFrame("文件传输助手")
+        }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertTrue(result.ok)
+        assertEquals(1, host.backgroundOpens.size)
+        assertEquals(2, host.commands.size)
+        assertEquals(1, host.foregroundBegins)
+    }
+
+    @Test fun autoFallsBackWhenBackgroundInjectionFailsBeforeSend() {
+        val host = FakeHost().apply {
+            backgroundReady = true
+            backgroundFrames += functionFrame("文件传输助手")
+            backgroundSendResults += WechatBackgroundSend(false, false, "注入无响应")
+            shellResults += searchOk
+            shellResults += sendOk
+            frames += functionFrame("文件传输助手")
+        }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertTrue(result.ok)
+        assertEquals(1, host.backgroundSends.size)
+        assertEquals(2, host.commands.size)
+        assertEquals(1, host.foregroundBegins)
+    }
+
+    @Test fun backgroundSendExceptionIsTreatedAsMaybeSent() {
+        val host = FakeHost().apply {
+            backgroundReady = true
+            backgroundFrames += functionFrame("文件传输助手")
+            backgroundSendThrows = true
+        }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertFalse(result.ok)
+        assertTrue(result.sent)
+        assertTrue(result.failure!!.contains("可能已发出"))
+        assertTrue(host.commands.isEmpty())
+        assertEquals(0, host.foregroundBegins)
+    }
+
+    @Test fun backgroundSendAfterPressDoesNotFallBack() {
+        val host = FakeHost().apply {
+            backgroundReady = true
+            backgroundFrames += functionFrame("文件传输助手")
+            backgroundSendResults += WechatBackgroundSend(false, true, "已按发送，但未确认 ChattingUI")
+        }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertFalse(result.ok)
+        assertTrue(result.sent)
+        assertTrue(result.failure!!.contains("ChattingUI"))
+        assertEquals(1, host.backgroundSends.size)
+        assertTrue(host.commands.isEmpty())
+        assertEquals(0, host.foregroundBegins)
+    }
+
+    @Test fun foregroundFailureStillReleasesWakeLockAndReturnsToDsh() {
+        val host = FakeHost().apply {
+            shellResults += WechatShellResult(true, false, "DSH_WECHAT_NOT_FOREGROUND")
+        }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertFalse(result.ok)
+        assertEquals(1, host.commands.size)
+        assertEquals(1, host.foregroundBegins)
+        assertEquals(1, host.foregroundEnds)
+        assertEquals(1, host.returnsToDsh)
+    }
+
+    @Test fun foregroundWakeLockFailureStopsBeforeTouchingTheScreen() {
+        val host = FakeHost().apply { foregroundBeginOk = false }
+        val result = WechatSend(host).run(request("文件传输助手"))
+        assertFalse(result.ok)
+        assertTrue(result.failure!!.contains("WakeLock"))
+        assertTrue(host.commands.isEmpty())
+        assertEquals(1, host.foregroundBegins)
+        assertEquals(0, host.foregroundEnds)
+        assertEquals(0, host.returnsToDsh)
     }
 }

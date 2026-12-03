@@ -16,6 +16,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
 import io.github.ccch1mneyyy.dsh_app.phone.TargetInfo
 import io.github.ccch1mneyyy.dsh_app.phone.VisualScope
 import io.github.ccch1mneyyy.dsh_app.phone.VisualBounds
+import io.github.ccch1mneyyy.dsh_app.phone.WechatBackgroundKey
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ImageGeometry
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrBoundary
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.LocalOcrResult
@@ -64,6 +65,8 @@ class BackgroundDisplay internal constructor(
     private var coordinateOcrEpoch: Long? = null
     private var counter = 0
     private var lastScreenId: String? = null
+    /** 微信盲发用：最近一次读取/动作回执里后台屏顶层 Activity 类名。 */
+    private var lastTopActivity: String? = null
     private var lastElements: List<Element> = emptyList()
     private var previousLabels: Set<String> = emptySet()
 
@@ -506,6 +509,35 @@ class BackgroundDisplay internal constructor(
     }
 
     /**
+     * 微信盲发后台屏：固定系统键（返回/删除/粘贴/回车）。
+     * 普通 `key` 工具仍然只允许返回键，这里只服务于盲发自己的输入序列。
+     */
+    override fun wechatKey(key: WechatBackgroundKey): ActionResult {
+        val target = currentTarget ?: return ActionResult(false, "后台屏还没有打开应用")
+        if (!mayUse() || Thread.currentThread().isInterrupted)
+            return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
+        val request = Bundle().apply {
+            putString(Proto.OP, Proto.OP_KEY)
+            putString(Proto.OWNER, ownerToken)
+            putTarget(this, target)
+            putOpened(this)
+            putString(Proto.DIR, key.wire)
+        }
+        // l10n:keep agent screen protocol
+        val response = try {
+            dispatch({ mayUse() && !Thread.currentThread().isInterrupted }) {
+                OwnerScopeProtocol.execute(channel(), ownerToken, request, it)
+            }
+        } catch (error: Exception) {
+            clearSnapshot()
+            throw error
+        } ?: return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
+        return toResult(response, target, "已在后台屏按键")
+    }
+
+    override fun wechatActivity(): String? = lastTopActivity
+
+    /**
      * Input commits at its actual channel admission (client gate -> resource IO lock, as in [open]):
      * a pause, stop or seal while it waits for capacity sends nothing. Null means not allowed.
      */
@@ -612,6 +644,7 @@ class BackgroundDisplay internal constructor(
         coordinateImage.invalidateScope()
         coordinateImage.clear()
         lastScreenId = null
+        lastTopActivity = null
         lastElements = emptyList()
         previousLabels = emptySet()
     }
@@ -689,6 +722,7 @@ class BackgroundDisplay internal constructor(
         coordinateImage.publishScope(id, knownScope, ownerToken, target)
         val pkg = target.packageName
         val appLabel = response.getString(Proto.APP_LABEL)
+        lastTopActivity = response.getString(Proto.TOP_ACTIVITY)
         val switched = shownNote(target, appLabel, response.getString(Proto.SHOWN_NOTE))
         if (response.getBoolean(Proto.SECURE)) {
             lastScreenId = id; lastElements = emptyList(); previousLabels = emptySet()

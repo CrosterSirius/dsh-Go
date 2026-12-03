@@ -196,5 +196,11 @@ class PhoneTaskObservations(private val tasks: PhoneTasks) {
             current()
             return try { driver.foregroundPackage() } finally { syncCurrentScope() }
         }
+        override fun wechatKey(key: WechatBackgroundKey): ActionResult {
+            current()
+            if (!taskAllowed()) return ActionResult(false, PhoneTasks.STOPPED_MESSAGE)
+            return try { driver.wechatKey(key) } finally { syncCurrentScope() }
+        }
+        override fun wechatActivity(): String? = driver.wechatActivity()
     }
 }

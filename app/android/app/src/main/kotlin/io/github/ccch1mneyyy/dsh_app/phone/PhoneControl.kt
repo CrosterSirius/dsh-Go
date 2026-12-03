@@ -40,6 +40,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillService
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneTaskTrace
 import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeController
 import io.github.ccch1mneyyy.dsh_app.runtime.DshService
+import io.github.ccch1mneyyy.dsh_app.remote.LinkKeepAliveService
 import io.github.ccch1mneyyy.dsh_app.shortcuts.EntryActivity
 import java.io.File
 import java.time.ZoneId
@@ -78,6 +79,10 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     val system = SystemActions(app)
     /** 延迟创建；App 启动和普通手机工具都不会初始化 TTS/STT。 */
     private val wechatVoiceEngine by lazy { AndroidWechatVoice(app) }
+    /** 微信盲发前台模式自己的 WakeLock；与 LinkKeepAliveService 的保活锁分开释放。 */
+    private var wechatWake: PowerManager.WakeLock? = null
+    /** 允许两个任务先后重叠调用盲发；最后一个结束才释放共享锁。 */
+    private var wechatWakeRefs = 0
     private val localizedUi = PhoneUiText { key, args ->
         when (key) {
             "phone_log_clipboard_write" -> return@PhoneUiText AppStrings.plural(app, R.plurals.phone_log_clipboard_write, args[0] as Int, *args.toTypedArray())
@@ -1179,6 +1184,68 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
 
     override fun wechatVoice(): WechatVoice = wechatVoiceEngine
 
+    override fun backgroundAvailable(): Boolean = background.availableForNewTask()
+
+    /**
+     * 前台盲发前：复用 LinkKeepAliveService 让进程保持前台服务优先级，再拿自己的
+     * PARTIAL_WAKE_LOCK。任何一步失败都返回 false，由 WechatSend 失败关闭。
+     */
+    override fun wechatWakeBegin(): Boolean = synchronized(this) {
+        if (wechatWake?.isHeld == true) {
+            wechatWakeRefs++
+            true
+        } else {
+            try {
+                LinkKeepAliveService.start(app)
+                val wake = (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${app.packageName}:wechat-send")
+                wake.setReferenceCounted(false)
+                wake.acquire(WECHAT_WAKE_TIMEOUT_MS)
+                wechatWake = wake
+                wechatWakeRefs = 1
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    /** 只释放盲发自己的锁；LinkKeepAliveService 可能还被远程链路共用，不能停。 */
+    override fun wechatWakeEnd() {
+        synchronized(this) {
+            if (wechatWakeRefs > 0) wechatWakeRefs--
+            if (wechatWakeRefs == 0) {
+                wechatWake?.let { if (it.isHeld) it.release() }
+                wechatWake = null
+            }
+        }
+    }
+
+    /** 微信在前台时用 am start 把 DSH Go 带回前台；随后固定等 300ms 再让工具返回。 */
+    override fun wechatReturnToForeground(): Boolean {
+        var started = false
+        try {
+            val result = shell.execute(tasks.snapshot().id, WechatSend.returnCommand(),
+                WECHAT_RETURN_TIMEOUT_MS, { true }) { backend, uid ->
+                // 与 PhoneAndroidShell 相同的执行身份校验；固定命令也只允许真实 root/shell UID。
+                if ((backend == "adb" && uid == 2000) ||
+                    (backend == "shizuku" && uid in setOf(0, 2000))) Decision.ALLOW_ONCE else Decision.DENY
+            }
+            started = result["ok"] == true && result["started"] == true
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+        } catch (_: Exception) {
+            started = false
+        }
+        try {
+            Thread.sleep(WechatSend.RETURN_DELAY_MS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        return started
+    }
+
     override fun zone(): ZoneId = ZoneId.systemDefault()
 
     override fun notifyFix(kind: String) = notifyFixFor(tasks, kind)
@@ -1232,6 +1299,10 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
 
         /** How long a call needing the main screen waits for 自动恢复无障碍 to bring it back. */
         private const val KEEPER_WAIT_MS = 3_000L
+
+        /** 盲发最长 180s；WakeLock 留足余量，进程异常时系统也会回收。 */
+        private const val WECHAT_WAKE_TIMEOUT_MS = 10 * 60 * 1000L
+        private const val WECHAT_RETURN_TIMEOUT_MS = 10_000L
 
         /** Installer packages of app stores; anything else (or none) counts as sideloaded. */
         private val STORES = setOf(

@@ -806,7 +806,7 @@ class PrivilegedDisplayCore internal constructor(
     }.getOrNull()
 
     /** An app on top of the owned display; [uid] is null when neither source could be read. */
-    private class Shown(val packageName: String, val uid: Int?) {
+    private class Shown(val packageName: String, val uid: Int?, val activity: String?) {
         val identity: PhoneAppIdentity? get() = uid?.let { PhoneAppIdentity(packageName, it) }
     }
 
@@ -817,7 +817,9 @@ class PrivilegedDisplayCore internal constructor(
     private fun shownApp(): Shown? {
         val task = foregroundTask() ?: return null
         val pkg = task.topActivity?.packageName ?: return null
-        return Shown(pkg, taskUid(task) ?: runCatching { privileged.packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull())
+        val uid = taskUid(task)
+            ?: runCatching { privileged.packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull()
+        return Shown(pkg, uid, task.topActivity?.className)
     }
 
     /** (displayId, packages of that task) rows of one running-task read. */
@@ -1009,6 +1011,8 @@ class PrivilegedDisplayCore internal constructor(
         // Whatever app is on top is what gets read; the reply names it, and where [requested] went.
         val shown = shownApp()
         putShown(response, requested, shown)
+        // 微信盲发用：只回传类名，供后台屏确认是否进入 ChattingUI；不是点击授权。
+        shown?.activity?.let { response.putString(Proto.TOP_ACTIVITY, it) }
         if (shown == null) {
             response.putBoolean(Proto.SECURE, false); response.putBoolean(Proto.POOR, false); response.putInt(Proto.COUNT, 0)
             return
@@ -2085,6 +2089,7 @@ class PrivilegedDisplayCore internal constructor(
         private val KEYS = mapOf(
             "back" to KeyEvent.KEYCODE_BACK, "home" to KeyEvent.KEYCODE_HOME,
             "enter" to KeyEvent.KEYCODE_ENTER, "delete" to KeyEvent.KEYCODE_DEL,
+            "paste" to KeyEvent.KEYCODE_PASTE, "moveEnd" to KeyEvent.KEYCODE_MOVE_END,
             "tab" to KeyEvent.KEYCODE_TAB, "escape" to KeyEvent.KEYCODE_ESCAPE,
             "up" to KeyEvent.KEYCODE_DPAD_UP, "down" to KeyEvent.KEYCODE_DPAD_DOWN,
             "left" to KeyEvent.KEYCODE_DPAD_LEFT, "right" to KeyEvent.KEYCODE_DPAD_RIGHT)
