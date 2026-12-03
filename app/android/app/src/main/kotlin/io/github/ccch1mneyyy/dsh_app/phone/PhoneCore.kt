@@ -1079,6 +1079,10 @@ class PhoneCore(
             override fun foregroundEnd() = env.wechatWakeEnd()
             override fun returnToDsh(): Boolean = env.wechatReturnToForeground()
         }
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.writeData(
+            "wechat-last.json",
+            Json.write(mapOf("phase" to "started", "name" to request.name, "display" to request.display.name)),
+        )
         val result = try {
             WechatSend(host).run(request)
         } catch (e: InterruptedException) {
@@ -1089,6 +1093,10 @@ class PhoneCore(
                 "微信盲发内部错误（${e.javaClass.simpleName}）；如已按发送请人工核对，未自动重试。",
             ).toMap()), error = true, summary = summary, decision = "error")
         }
+        // The phone answer can be lost for a slow background send; keep it on disk.
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.writeData(
+            "wechat-last.json", Json.write(result.toMap()),
+        )
         if (!current(owner)) {
             val stoppedReason = result.failure?.let { "$it；任务已停止" }
                 ?: if (result.sent) "任务已停止；已按发送，结果未确认" else "任务已停止，未发送"
