@@ -967,7 +967,9 @@ class PhoneCore(
                 backgroundHeight = size.second
                 val searchOpen = activity.contains("Search") || activity.contains("FTS")
                 if (!searchOpen) {
-                    val point = WechatOcrScale.toScreen(912, 197, backgroundWidth, backgroundHeight)
+                    // The background display's WeChat has no status bar: the search
+                    // icon sits higher and slightly left of the main-screen spot.
+                    val point = WechatOcrScale.toScreen(795, 94, backgroundWidth, backgroundHeight)
                         ?: return "后台屏截图尺寸不可用"
                     d.acceptVisualObservation(snap.id)
                     val tapped = d.perform(PhoneAction.TapXY(snap.id, point.first, point.second))
