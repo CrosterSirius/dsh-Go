@@ -264,7 +264,10 @@ class PhoneCore(
         }
         if (!env.enabled()) {
             // l10n:keep agent tool result
-            return ToolOutput("手机操控已在 DSH 设置里关闭。请用户在 设置 → 手机操控 里打开后重启引擎。", isError = true)
+            val message = "手机操控已在 DSH 设置里关闭。请用户在 设置 → 手机操控 里打开后重启引擎。"
+            return if (name == PhoneToolCatalog.WECHAT_SEND)
+                ToolOutput(Json.write(WechatSendResult.invalid(message).toMap()), isError = true)
+            else ToolOutput(message, isError = true)
         }
         return null
     }
@@ -298,7 +301,13 @@ class PhoneCore(
             SerialWorker.Outcome.Interrupted -> Out(PhoneTasks.STOPPED_MESSAGE + "。", error = true, summary = name, decision = "stopped")
             is SerialWorker.Outcome.Failed -> failedOut(name, outcome.error)
         }
-        return output(name, owner, out)
+        // 微信盲发对外契约是 JSON；超时/停止/内部异常等通用错误也包成 ok:false + failure。
+        val shaped = if (name == PhoneToolCatalog.WECHAT_SEND && out.error &&
+            !out.text.trimStart().startsWith("{")) {
+            Out(Json.write(WechatSendResult.invalid(out.text).toMap()), error = true,
+                summary = out.summary ?: PhoneToolCatalog.WECHAT_SEND, decision = out.decision ?: "error")
+        } else out
+        return output(name, owner, shaped)
     }
 
     private fun failedOut(name: String, error: Throwable) = Out(
