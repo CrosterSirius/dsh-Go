@@ -242,6 +242,22 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen());
   }
 
+  /// Long-press on send while no turn runs: a new line at the caret. While a
+  /// turn runs the long-press keeps its meaning (queue behind the turn).
+  void _insertNewline() {
+    final value = widget.controller.value;
+    final selection = value.selection;
+    final text = value.text;
+    final at = selection.isValid ? selection.start : text.length;
+    final end = selection.isValid ? selection.end : at;
+    final next = '${text.substring(0, at)}\n${text.substring(end)}';
+    widget.controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: at + 1),
+    );
+    Feel.press();
+  }
+
   void _send() {
     if (!widget.connected || !widget.sessionReady || widget.busy) return;
     Feel.moment(Haptic.send, widget.sendSound ? Cue.send : null);
@@ -488,7 +504,14 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                   minLines: 1,
                   maxLines: widget.maxLines,
                   keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
+                  // The IME's Enter sends; the send key's long-press is the
+                  // newline when no turn is running (see the send button).
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) {
+                    final draft = widget.controller.text.trim().isNotEmpty ||
+                        widget.hasAttachments || widget.sendWhenEmpty;
+                    if (draft && widget.connected && !widget.busy) _send();
+                  },
                   textCapitalization: TextCapitalization.sentences,
                   style: textStyle,
                   cursorColor: theme.colorScheme.primary,
@@ -521,7 +544,9 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                 _KeyMode.stopVoice => phase == VoicePhase.listening,
                 _ => enabled,
               },
-              onLongPress: mode != _KeyMode.send || !enabled ? null : widget.onSendOptions,
+              onLongPress: mode != _KeyMode.send || !enabled
+                  ? null
+                  : (widget.running && widget.onSendOptions != null ? widget.onSendOptions : _insertNewline),
               onTap: () {
                 switch (mode) {
                   case _KeyMode.stopRun:
