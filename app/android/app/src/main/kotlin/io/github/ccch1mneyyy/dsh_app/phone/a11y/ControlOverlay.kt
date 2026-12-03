@@ -275,6 +275,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
                 line = l
                 steps.add(l)
                 showPill()
+                armStatusStale()
                 refreshBeam()
             }
         }
@@ -838,6 +839,22 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         }
         YoyoLog.write("BEAM", "on=$on attached=${beam.attached} edge=$edgeGlow status=${statusText != null} turn=${PhoneControl.turnActive} voice=${PhoneControl.voiceGlow}")
         beam.set(on = on, paused = paused)
+    }
+
+    /** A task that stops updating for this long is dead (a lost response leaves the
+     *  status behind): clear it so the beam and capsule cannot stay forever. */
+    private val statusStale = Runnable {
+        if (destroying || statusText == null) return@Runnable
+        YoyoLog.write("BEAM", "stale status cleared: ${statusText?.take(40)}")
+        statusText = null
+        PhoneControl.voiceGlow = false
+        beam.set(on = false, paused = true)
+        removePill(animated = true, preservePrompts = true)
+    }
+
+    private fun armStatusStale() {
+        main.removeCallbacks(statusStale)
+        main.postDelayed(statusStale, 90_000)
     }
 
     internal fun onTurnActiveChanged() {
