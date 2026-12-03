@@ -51,6 +51,8 @@ class PhoneTaskSessions(
         internal var cancelledLifecycle: Long? = null
         @Volatile internal var retired: PhoneTasks.Snapshot? = null
         @Volatile internal var resourcesReleased = true
+        /** Last time this task did anything with the phone; idle sweeper reads it. */
+        @Volatile internal var lastActivityAt = 0L
         @Volatile internal var resourceTaskId = 0L
         internal var cleanupFailed = false
         internal var cleanupRetryTaskId: Long? = null
@@ -102,6 +104,7 @@ class PhoneTaskSessions(
     )
     private val mainWorker = legacyCore.worker
     private val lock = Object()
+    private val idleSweeperStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private var epoch = 0L
     private var callerLaunch = 0L
     private var modernCallerSeen = false
@@ -211,6 +214,7 @@ class PhoneTaskSessions(
                 Task(caller!!.sessionId, caller.runId, tasks, create(tasks, caller.sessionId))
             }
             if (!blocked(task) && !task.closing) lastAdmitted[task.sessionId] = task
+            task.lastActivityAt = clock()
             task.pending++
             Admission(task, epoch, startedAt = startedAt)
         }
@@ -275,6 +279,7 @@ class PhoneTaskSessions(
                 }
                 if (remainingMs(admission) <= 0) return deadlineOutput()
                 if (!live(admission) || blocked(task) || task.closing) return stopped()
+                task.lastActivityAt = clock()
                 task.running = true
                 running = true
             }
@@ -480,11 +485,41 @@ class PhoneTaskSessions(
             Json.write(WechatSendResult.invalid(reason).toMap())
         else reason
 
+    /** A task that holds screen/app resources but has done nothing for 10 s is
+     *  idle (typically a lost response): hand its lease to whoever waits. */
+    private fun ensureIdleSweeper() {
+        if (!idleSweeperStarted.compareAndSet(false, true)) return
+        Thread({
+            while (!Thread.currentThread().isInterrupted) {
+                try {
+                    Thread.sleep(2000)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+                val idle = try {
+                    synchronized(lock) {
+                        entries.values.filter { task ->
+                            !task.resourcesReleased && !isBusy(task) &&
+                                clock() - task.lastActivityAt >= 10_000
+                        }
+                    }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                for (task in idle) {
+                    runCatching { releasePhysical(task, task.resourceTaskId) }
+                }
+            }
+        }, "dsh-phone-idle-release").apply { isDaemon = true }.start()
+    }
+
     private fun awaitResources(a: Admission, call: PhoneCore.PreparedCall): String? {
         val needed = call.screens
         val known = call.knownApp
         val unknown = call.unknownApp
         if (needed.isEmpty() && known == null && !unknown) return null
+        ensureIdleSweeper()
         val started = clock()
         val until = started + 30_000
         val task = checkNotNull(a.task)
@@ -502,6 +537,7 @@ class PhoneTaskSessions(
             if (known != null || unknown) appHolders += task
             task.resourcesReleased = false
             task.resourceTaskId = call.owner.taskId
+            task.lastActivityAt = clock()
             null
         }
         synchronized(lock) {
