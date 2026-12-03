@@ -115,6 +115,7 @@ class SshHostLink implements HostLink {
   Future<DshClient>? _opening;
   Timer? _keepAlive;
   int _missedPings = 0;
+  int _lastKickAt = 0;
   bool _closed = false;
   bool _recovering = false;
   bool _needsRelogin = false;
@@ -638,9 +639,14 @@ class SshHostLink implements HostLink {
       case HostLinkPhase.connected:
         // Network changed under us: a quick ping tells whether the socket
         // survived; a dead one triggers reconnect without waiting for the
-        // regular keepalive.
+        // regular keepalive. Phones with a VPN/proxy (or a flapping radio)
+        // report changes every few seconds: throttle so a burst cannot turn
+        // into a reconnect storm, and give the probe more than a moment.
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (_client?.mux.state == DshConnectionState.connected && now - _lastKickAt < 60000) return;
+        _lastKickAt = now;
         unawaited(() async {
-          final alive = await _ping(const Duration(seconds: 5));
+          final alive = await _ping(const Duration(seconds: 15));
           if (!alive) {
             _backoff.reset();
             _lost(
