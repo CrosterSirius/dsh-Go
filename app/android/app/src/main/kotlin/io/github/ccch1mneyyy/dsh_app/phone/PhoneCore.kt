@@ -983,9 +983,24 @@ class PhoneCore(
                     if (!cleared.ok) return cleared.message
                 }
                 if (!env.system().clipboardSet(pinyin).ok) return "写剪贴板失败"
-                val paste = d.wechatKey(WechatBackgroundKey.PASTE)
+                var paste = d.wechatKey(WechatBackgroundKey.PASTE)
                 if (!paste.ok) return paste.message
                 env.sleep(2_000)
+                // The background WeChat loses the clipboard paste sometimes; a search page
+                // still showing only its placeholder would then match nothing.
+                val typed = observe(detail = true, image = false)?.text.orEmpty()
+                if (!typed.contains(pinyin.take(4), ignoreCase = true)) {
+                    io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                        "WECHAT", "search text missing after paste; retry once",
+                    )
+                    if (!env.system().clipboardSet(pinyin).ok) return "写剪贴板失败"
+                    paste = d.wechatKey(WechatBackgroundKey.PASTE)
+                    if (!paste.ok) return paste.message
+                    env.sleep(2_000)
+                    val again = observe(detail = true, image = false)?.text.orEmpty()
+                    if (!again.contains(pinyin.take(4), ignoreCase = true))
+                        return "后台屏搜索词没有输入成功（可能未获得焦点），未发送"
+                }
                 return null
             }
 
