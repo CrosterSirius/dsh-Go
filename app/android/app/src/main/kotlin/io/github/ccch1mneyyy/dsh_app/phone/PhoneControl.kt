@@ -250,7 +250,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             try {
                 val ready = background.status()["ready"] == true
                 if (ready) { dndAttempts = 0; return }
-                if (dndAttempts >= 24) return
+                if (dndAttempts >= 180) return
                 dndAttempts += 1
                 val result = background.setBackgroundMode(mode)
                 io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
