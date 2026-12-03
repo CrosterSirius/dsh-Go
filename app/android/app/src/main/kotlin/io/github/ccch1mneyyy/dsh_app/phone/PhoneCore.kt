@@ -892,8 +892,8 @@ class PhoneCore(
             }
         }
 
-        fun backgroundSize(text: String): Pair<Int, Int>? {
-            val size = WechatBackgroundOcr.size(text) ?: return null
+        fun backgroundSize(text: String, image: ByteArray? = null): Pair<Int, Int>? {
+            val size = WechatBackgroundOcr.size(text) ?: WechatBackgroundOcr.imageSize(image) ?: return null
             // 现有盲发坐标以 1080x2420 竖屏为基准；横屏不猜，直接失败关闭。
             return size.takeIf { it.first in 1 until it.second }
         }
@@ -999,7 +999,7 @@ class PhoneCore(
                     ?: return WechatOcrFrame.Unavailable("后台屏微信顶层页面未知")
                 if (!homeOrSearch(activity))
                     return WechatOcrFrame.Unavailable("后台屏微信不在首页/搜索页")
-                val size = backgroundSize(snap.text)
+                val size = backgroundSize(snap.text, snap.image)
                     ?: return WechatOcrFrame.Unavailable("后台屏没有返回竖屏截图尺寸")
                 backgroundWidth = size.first
                 backgroundHeight = size.second
@@ -1015,7 +1015,7 @@ class PhoneCore(
                 if (chatting(d)) return failure("后台屏微信停在聊天页，未发送")
                 val activity = d.wechatActivity() ?: return failure("后台屏微信顶层页面未知，未发送")
                 if (!homeOrSearch(activity)) return failure("后台屏微信不在首页/搜索页，未发送")
-                val size = backgroundSize(snap.text) ?: return failure("后台屏没有返回竖屏截图尺寸")
+                val size = backgroundSize(snap.text, snap.image) ?: return failure("后台屏没有返回竖屏截图尺寸")
                 backgroundWidth = size.first
                 backgroundHeight = size.second
                 val frame = WechatOcrScale.toBaseline(WechatBackgroundOcr.frame(snap.text))

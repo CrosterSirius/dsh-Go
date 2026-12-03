@@ -452,6 +452,35 @@ object WechatBackgroundOcr {
         return if (width > 0 && height > 0) width to height else null
     }
 
+    /** Screenshots carry their own size: the compact screen text may omit pixels. */
+    fun imageSize(bytes: ByteArray?): Pair<Int, Int>? {
+        if (bytes == null || bytes.size < 24) return null
+        if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()) {
+            fun be(at: Int) = ((bytes[at].toInt() and 0xFF) shl 24) or
+                ((bytes[at + 1].toInt() and 0xFF) shl 16) or
+                ((bytes[at + 2].toInt() and 0xFF) shl 8) or (bytes[at + 3].toInt() and 0xFF)
+            val w = be(16)
+            val h = be(20)
+            return if (w > 0 && h > 0) w to h else null
+        }
+        if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) {
+            var i = 2
+            while (i + 9 < bytes.size) {
+                if (bytes[i] != 0xFF.toByte()) { i++; continue }
+                val marker = bytes[i + 1].toInt() and 0xFF
+                val length = ((bytes[i + 2].toInt() and 0xFF) shl 8) or (bytes[i + 3].toInt() and 0xFF)
+                if (marker in 0xC0..0xC3) {
+                    val h = ((bytes[i + 5].toInt() and 0xFF) shl 8) or (bytes[i + 6].toInt() and 0xFF)
+                    val w = ((bytes[i + 7].toInt() and 0xFF) shl 8) or (bytes[i + 8].toInt() and 0xFF)
+                    return if (w > 0 && h > 0) w to h else null
+                }
+                if (length < 2) return null
+                i += 2 + length
+            }
+        }
+        return null
+    }
+
     fun frame(text: String): WechatOcrFrame {
         val size = size(text) ?: return WechatOcrFrame.Unavailable("后台屏没有返回截图尺寸")
         val lines = LINE.findAll(text).mapNotNull { match ->
