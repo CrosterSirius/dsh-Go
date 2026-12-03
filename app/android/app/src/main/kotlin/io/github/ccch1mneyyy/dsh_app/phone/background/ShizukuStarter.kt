@@ -219,11 +219,17 @@ class ShizukuStarter(
                     if (!owner.valid || !owner.mayStart()) { owner.bindFailure = "cancelled"; false }
                     else { owner.bound = true; true }
                 }
-                if (bind) runCatching { Shizuku.bindUserService(owner.args, owner.listener) }
-                    .onFailure {
-                        synchronized(guard) { owner.bindFailure = "bindFailed" }
-                        owner.latch.countDown()
-                    }
+                if (bind) {
+                    // An APK update changes the user-service version; Shizuku may still
+                    // hold the previous record, which makes one fresh bind fail. Clearing
+                    // the stale tag first is best effort and never fatal.
+                    runCatching { Shizuku.unbindUserService(owner.args, owner.listener, true) }
+                    runCatching { Shizuku.bindUserService(owner.args, owner.listener) }
+                        .onFailure {
+                            synchronized(guard) { owner.bindFailure = "bindFailed" }
+                            owner.latch.countDown()
+                        }
+                }
                 else owner.latch.countDown()
             }) return connectFailed("bindDispatchFailed")
             if (!owner.latch.await(15, TimeUnit.SECONDS)) return connectFailed("bindTimeout")
