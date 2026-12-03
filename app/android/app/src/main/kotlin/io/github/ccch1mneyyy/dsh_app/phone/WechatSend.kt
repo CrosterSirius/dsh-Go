@@ -206,7 +206,7 @@ class WechatSend(
             append("input keyevent 279\n")
             append("sleep 1\n")
             append("input keyevent 66\n")
-            append("sleep 2\n")
+            append("sleep 3\n")
             append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3")
         }
 
