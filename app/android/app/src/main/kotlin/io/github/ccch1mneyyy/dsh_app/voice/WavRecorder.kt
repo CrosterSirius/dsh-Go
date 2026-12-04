@@ -38,6 +38,11 @@ class WavRecorder(
     private var running = false
     private var captureError: IOException? = null
 
+    /** Samples captured so far. 0 after a second means the microphone is not delivering frames. */
+    @Volatile
+    var capturedSamples: Long = 0L
+        private set
+
     /** The capture's audio session (AudioManager's recording configurations name it); 0 when not recording. */
     val sessionId: Int get() = record?.audioSessionId ?: 0
 
@@ -87,7 +92,6 @@ class WavRecorder(
         val limit = maxSeconds.toLong() * rate
         val frames = PcmFrames(rate)
         var pcmTap: StreamingPcm.Tap? = null
-        var captured = 0L
         while (running) {
             val tap = StreamingPcm.current(pcmSource)
             val n = try {
@@ -102,7 +106,7 @@ class WavRecorder(
                 break
             }
             if (n == 0) continue
-            val take = minOf(n.toLong(), limit - captured).toInt()
+            val take = minOf(n.toLong(), limit - capturedSamples).toInt()
             bytes.clear()
             var sum = 0.0
             for (i in 0 until take) {
@@ -116,9 +120,9 @@ class WavRecorder(
                 pcmTap = tap
             }
             if (tap != null) frames.consume(chunk, take) { StreamingPcm.offer(tap, it, isCurrentCapture) }
-            captured += take
+            capturedSamples += take
             onLevel(levelOf(sum, take))
-            if (captured >= limit) {
+            if (capturedSamples >= limit) {
                 val reached = synchronized(captureState) {
                     if (!running) false else {
                         running = false

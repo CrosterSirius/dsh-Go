@@ -88,7 +88,7 @@ class YoyoVoiceService {
         final args = call.arguments;
         final session = args is Map ? args['session'] : null;
         if (session is int && session > 0) {
-          _activeSession = session;
+          _beginSession(session);
           unawaited(_startVad(session));
         }
         return null;
@@ -169,9 +169,24 @@ class YoyoVoiceService {
     _run++;
     _learnCancel?.complete();
     _learnCancel = null;
+    _log('cancelled session=$session');
     unawaited(_vad?.cancel());
     _vad = null;
     _panel('已停止', detail: '这次语音没有继续。', phase: 'stopped');
+  }
+
+  /// 每次原生开录都是一轮新的语音：上一轮的本地识别或服务器回包
+  /// 不能覆盖这一轮的面板，也不能把上一轮的文字补发出去。
+  void _beginSession(int session) {
+    final previous = _activeSession;
+    if (session != previous) {
+      _run++;
+      _learnCancel?.complete();
+      _learnCancel = null;
+      _log('recording session=$session retired=$previous');
+    }
+    _activeSession = session;
+    _panel('正在听…', detail: '说完停一下，最多 15 秒。', phase: 'listening');
   }
 
   Future<void> _startVad(int session) async {
@@ -179,7 +194,7 @@ class YoyoVoiceService {
     _vad = null;
     if (old != null) await old.cancel();
     if (session != _activeSession) return;
-    _panel('正在听…', detail: '说完停一下，最多 15 秒。', phase: 'listening');
+    _log('vad start session=$session');
     final vad = YoyoVadSession(session: session, model: _vadModel, onEnd: (end) => _onVadEnd(session, end));
     _vad = vad;
     await vad.start();
@@ -194,6 +209,7 @@ class YoyoVoiceService {
   Future<void> _onVadEnd(int session, YoyoVadEnd end) async {
     if (session != _activeSession) return;
     _vad = null;
+    _log('vad end session=$session reason=${end.name}');
     switch (end) {
       case YoyoVadEnd.speechEnd:
         _panel('识别中…', detail: '正在核对声纹并转成文字。', phase: 'recognizing');

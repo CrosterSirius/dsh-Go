@@ -44,6 +44,15 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private var lastLevelAt = 0L
     private val finishing = AtomicBoolean(false)
     private var terminal = false
+    private var phase = ""
+
+    /** The panel is on screen and the microphone is open for this turn. */
+    val isLive: Boolean
+        get() = root != null && !terminal && (phase == "listening" || phase == "hearing")
+
+    private var hideRunnable: Runnable? = null
+    private var wallCapRunnable: Runnable? = null
+    private var audioCheckRunnable: Runnable? = null
 
     fun showFromHit() {
         if (root != null) {
@@ -144,6 +153,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     }
 
     private fun restart() {
+        cancelHide()
         stopRecording()
         if (session > 0 && !terminal) YoyoVoiceChannel.cancel(session)
         terminal = false
@@ -160,7 +170,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             PackageManager.PERMISSION_GRANTED) {
             terminal = true
             setStatus("需要麦克风权限", "在 DSH App 里允许录音后再唤醒 YOYO。", "error")
-            YoyoLog.write("MIC", "permission missing")
+            YoyoLog.write("MIC", "permission missing session=$session")
             return
         }
         val rec = WavRecorder(
@@ -173,13 +183,59 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         if (!rec.start()) {
             terminal = true
             setStatus("麦克风不可用", "没有打开麦克风，稍后再试。", "error")
-            YoyoLog.write("MIC", "start failed")
+            YoyoLog.write("MIC", "start failed session=$session")
             return
         }
         recorder = rec
         YoyoLog.write("MIC", "started session=$session rate=${rec.sampleRate}")
         // The PCM frames are now flowing; Dart's Silero VAD decides when speech ends.
         YoyoVoiceChannel.started(session)
+        scheduleRecordingWatchdogs(rec)
+    }
+
+    /**
+     * Two independent guards for the native recorder. The recorder's own 15 s cap counts
+     * captured samples, so a microphone that stops delivering frames (held by YOYO, a call, or
+     * the privacy toggle) would never reach it and the panel would listen forever. The wall
+     * clock ends the turn regardless; 2.5 s without a single frame reports the real trouble
+     * instead of a silent panel.
+     */
+    private fun scheduleRecordingWatchdogs(rec: WavRecorder) {
+        val at = session
+        cancelRecordingTimers()
+        wallCapRunnable = Runnable {
+            if (at != session || terminal) return@Runnable
+            YoyoLog.write("MIC", "wall cap 15.5s session=$at")
+            requestFinish("wall")
+        }.also { main.postDelayed(it, 15_500L) }
+        audioCheckRunnable = Runnable {
+            if (at != session || terminal) return@Runnable
+            if (recorder !== rec) return@Runnable
+            if (rec.capturedSamples > 0L) return@Runnable
+            terminal = true
+            finishing.set(true)
+            stopRecording()
+            YoyoLog.write("MIC", "no audio frames after 2.5s session=$at")
+            setStatus("麦克风没有声音", "可能被 YOYO 或通话占用，稍后再试。", "error")
+            YoyoVoiceChannel.finished(at, "no-audio")
+        }.also { main.postDelayed(it, 2_500L) }
+    }
+
+    private fun cancelRecordingTimers() {
+        wallCapRunnable?.let { main.removeCallbacks(it) }
+        wallCapRunnable = null
+        audioCheckRunnable?.let { main.removeCallbacks(it) }
+        audioCheckRunnable = null
+    }
+
+    private fun cancelHide() {
+        hideRunnable?.let { main.removeCallbacks(it) }
+        hideRunnable = null
+    }
+
+    private fun cancelPanelTimers() {
+        cancelRecordingTimers()
+        cancelHide()
     }
 
     private fun onLevel(level: Double) {
@@ -202,6 +258,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             terminal = true
             finishing.set(true)
             stopRecording()
+            YoyoLog.write("MIC", "capture error session=$at")
             setStatus("麦克风出错", "没有录到完整声音，再说一次。", "error")
             YoyoVoiceChannel.finished(session, "error")
         }
@@ -213,7 +270,9 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         if (!deliver) {
             terminal = true
             finishing.set(true)
+            cancelRecordingTimers()
             stopRecording()
+            YoyoLog.write("MIC", "no speech session=$at")
             setStatus("没有听到说话", "再说一次，或靠近一点。", "error")
             YoyoVoiceChannel.finished(at, "no-speech")
             return
@@ -223,6 +282,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
 
     private fun finishRecording(reason: String, at: Int) {
         if (at != session || terminal) return
+        cancelRecordingTimers()
         val rec = recorder
         recorder = null
         if (rec == null) return
@@ -246,6 +306,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     }
 
     private fun onStopPressed() {
+        YoyoLog.write("S2", "close pressed terminal=$terminal phase=$phase session=$session")
         if (terminal) {
             hide()
             return
@@ -261,6 +322,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             main.post { setStatus(text, detailText, phase) }
             return
         }
+        this.phase = phase
         status?.text = text
         detail?.text = detailText
         stop?.text = when (phase) {
@@ -268,10 +330,48 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             else -> "停止"
         }
         if (phase == "error") status?.setTextColor(Color.parseColor("#FF9B9B")) else status?.setTextColor(Color.WHITE)
-        terminal = phase in setOf("done", "error", "stopped", "learned", "fallback")
+        terminal = phase in TERMINAL_PHASES
+        when {
+            terminal -> {
+                // An error can arrive while the recorder is still open (Dart says "没有听到
+                // 说话" just before it asks the native side to stop). Release the microphone
+                // here so a finished turn can never keep holding it.
+                stopRecording()
+                scheduleHide(phase)
+            }
+            // Sent to the server: the turn keeps running there, but the bar should not stay
+            // on screen forever when the answer never comes back.
+            phase == "sent" -> scheduleHide(phase)
+            else -> cancelHide()
+        }
+    }
+
+    /**
+     * Close the bar by itself once the turn is over. Before this, an error such as
+     * "没有听到说话" stayed until the person pressed 关闭 — the panel covered the top of
+     * whatever app they moved to, and the next YOYO call looked like it was ignored.
+     */
+    private fun scheduleHide(phase: String) {
+        cancelHide()
+        val delayMs = when (phase) {
+            "error" -> 4_000L
+            "stopped" -> 3_000L
+            "sent" -> 20_000L
+            else -> 8_000L
+        }
+        val runnable = Runnable {
+            hideRunnable = null
+            YoyoLog.write("S2", "auto hide phase=$phase session=$session")
+            // The turn is already over (or is running on the server): never cancel it from a
+            // timer. A new wake-up retires it through the normal recording path.
+            hide(cancelSession = false)
+        }
+        hideRunnable = runnable
+        main.postDelayed(runnable, delayMs)
     }
 
     private fun stopRecording() {
+        cancelRecordingTimers()
         finishing.set(true)
         val rec = recorder
         recorder = null
@@ -279,8 +379,12 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         bar?.level = 0f
     }
 
-    private fun hide() {
-        if (session > 0 && !terminal) YoyoVoiceChannel.cancel(session)
+    /** Close the bar; a live turn is cancelled unless a camera/screen-off teardown owns it. */
+    private fun hide() = hide(cancelSession = !terminal)
+
+    private fun hide(cancelSession: Boolean) {
+        if (cancelSession && session > 0) YoyoVoiceChannel.cancel(session)
+        cancelPanelTimers()
         stopRecording()
         val panel = root
         val manager = wm
@@ -290,6 +394,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         detail = null
         stop = null
         bar = null
+        phase = ""
         if (panel != null && manager != null) runCatching { manager.removeView(panel) }
         YoyoVoiceChannel.detachPanel(this)
         YoyoLog.write("S2", "overlay hidden")
@@ -327,5 +432,6 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
 
     companion object {
         private var nextSession = 0
+        private val TERMINAL_PHASES = setOf("done", "error", "stopped", "learned", "fallback")
     }
 }

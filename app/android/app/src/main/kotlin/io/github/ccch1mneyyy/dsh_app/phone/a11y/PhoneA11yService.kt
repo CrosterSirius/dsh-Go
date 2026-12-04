@@ -78,8 +78,19 @@ class PhoneA11yService : AccessibilityService() {
     private var yoyoPanelShown = false
     private var yoyoPanelAt = 0L
     private var yoyoHitToken = 0
+    /** The window we last dismissed; its closing animation keeps reporting for a moment. */
+    private var yoyoDismissedId = -1
+    private var yoyoDismissedAt = 0L
+    /** Re-open the panel for this hit, or only dismiss YOYO because a recording is already live. */
+    private var yoyoShowPanel = true
+    private var yoyoBackRounds = 0
+    private var yoyoCloseTarget = -1
+    private var yoyoLastHitWindow = -1
     private val yoyoBackIntervalMs = 80L
     private val yoyoBackMaxTries = 10
+    private val yoyoGhostMs = 2_500L
+    private val yoyoSettleMs = 300L
+    private val yoyoBackMaxRounds = 2
     private var receiverRegistered = false
     private var overlayContext: Context? = null
     private var destroyed = false
@@ -142,7 +153,7 @@ class PhoneA11yService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event != null) eventTexts.record(event)
-        if (event != null && yoyoWatch.record(this, event)) onYoyoVoiceHit()
+        if (event != null) yoyoWatch.record(this, event)?.let { onYoyoVoiceHit(it) }
         clock.tick(event?.packageName, event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
         if (event != null && event.eventType in setOf(AccessibilityEvent.TYPE_VIEW_CLICKED,
@@ -160,50 +171,98 @@ class PhoneA11yService : AccessibilityService() {
     /**
      * S2: YOYO's voice overlay appeared. YOYO swallows BACK for roughly the first half second
      * while its window settles, so one BACK at hit time is lost. Retry every 80 ms (up to
-     * 1.2 s), checking the window before each attempt and stopping the moment it is gone; then
-     * raise the floating microphone panel. If BACK never lands, tap blank space above YOYO's
-     * content as the fallback. Never opens a full-screen voice Activity.
+     * 1.2 s), checking the window before each attempt and stopping the moment it is gone.
+     *
+     * A re-opened YOYO is composed of more than one window: the first one can vanish while its
+     * parent shows up ~100 ms later. The old code judged that late window a ghost for 1.5 s and
+     * then waited for the next accessibility event, which left YOYO on screen for seconds. A hit
+     * now belongs to the window that is actually active, and a 300 ms settle re-check catches a
+     * parent that appears after the first window closed.
+     *
+     * With the microphone panel already listening, a new YOYO only gets dismissed: restarting
+     * the recording here would throw away what the person is in the middle of saying.
+     * Never opens a full-screen voice Activity.
      */
-    private fun onYoyoVoiceHit() {
+    private fun onYoyoVoiceHit(hit: YoyoVoiceHit) {
         val now = SystemClock.uptimeMillis()
-        // The closing animation of a YOYO we just dismissed can report one more voice window.
-        // Do not let that ghost hit flash the panel / restart the microphone.
-        if (now - yoyoPanelAt < 1500L) return
-        if (now - lastYoyoHit < 1200L) return
+        val live = yoyoOverlay?.isLive == true
+        // The window we just dismissed keeps reporting while it animates away.
+        if (hit.windowId == yoyoDismissedId && now - yoyoDismissedAt < yoyoGhostMs) {
+            YoyoLog.write("S2", "ghost hit win=${hit.windowId} ignored live=$live")
+            return
+        }
+        if (hit.windowId == yoyoLastHitWindow && now - lastYoyoHit < 800L) return
         lastYoyoHit = now
+        yoyoLastHitWindow = hit.windowId
         yoyoHitAt = now
         yoyoBackTries = 0
+        yoyoBackRounds = 0
         yoyoPanelShown = false
+        yoyoShowPanel = !live
+        yoyoCloseTarget = hit.windowId
         val token = ++yoyoHitToken
-        YoyoLog.write("S2", "hit -> BACK retry every ${yoyoBackIntervalMs}ms")
+        YoyoLog.write(
+            "S2",
+            "hit win=${hit.windowId} live=$live show=$yoyoShowPanel -> BACK retry every ${yoyoBackIntervalMs}ms",
+        )
         mainHandler.postDelayed({ yoyoBackStep(token) }, 0L)
     }
 
     /** One BACK attempt; stops at the first sign YOYO is gone. */
     private fun yoyoBackStep(token: Int) {
         if (token != yoyoHitToken || yoyoPanelShown) return
-        if (!yoyoStillActive()) return yoyoPanel(token, "closed")
+        val active = activeYoyoWindowId()
+        if (active == null) return yoyoSettle(token)
+        yoyoCloseTarget = active
         if (yoyoBackTries >= yoyoBackMaxTries) {
             // The last BACKs may still be closing YOYO; let it settle before a touch lands.
             mainHandler.postDelayed({ yoyoTapFallback(token) }, 200L)
             return
         }
         yoyoBackTries++
-        YoyoLog.write("S2", "BACK#$yoyoBackTries +${SystemClock.uptimeMillis() - yoyoHitAt}ms")
+        YoyoLog.write("S2", "BACK#$yoyoBackTries +${SystemClock.uptimeMillis() - yoyoHitAt}ms win=$active")
         performGlobalAction(GLOBAL_ACTION_BACK)
         mainHandler.postDelayed({ yoyoBackStep(token) }, yoyoBackIntervalMs)
     }
 
-    /** BACK never landed: tap blank space above YOYO's content, then raise the panel. */
+    /** BACK never landed: tap blank space above YOYO's content, then check again. */
     private fun yoyoTapFallback(token: Int) {
         if (token != yoyoHitToken || yoyoPanelShown) return
-        if (!yoyoStillActive()) return yoyoPanel(token, "closed")
+        val active = activeYoyoWindowId()
+        if (active == null) return yoyoSettle(token)
+        yoyoCloseTarget = active
         val metrics = resources.displayMetrics
         val tapX = metrics.widthPixels / 2f
         val tapY = metrics.heightPixels * 0.12f
         YoyoLog.write("S2", "BACK no effect after $yoyoBackTries tries -> tap blank x=$tapX y=$tapY")
         tapAt(tapX, tapY)
-        mainHandler.postDelayed({ yoyoPanel(token, "tapped") }, 200L)
+        mainHandler.postDelayed({ yoyoSettle(token) }, 200L)
+    }
+
+    /**
+     * YOYO reports gone. Give the window stack 300 ms, then look again: a second window of the
+     * same YOYO can become active right after the first one closed. One more BACK round closes
+     * it before the microphone opens, so the recorder never starts while YOYO still holds it.
+     */
+    private fun yoyoSettle(token: Int) {
+        mainHandler.postDelayed({
+            if (token != yoyoHitToken || yoyoPanelShown) return@postDelayed
+            val active = activeYoyoWindowId()
+            if (active != null) {
+                if (yoyoBackRounds < yoyoBackMaxRounds) {
+                    yoyoBackRounds++
+                    yoyoBackTries = 0
+                    yoyoCloseTarget = active
+                    YoyoLog.write("S2", "yoyo window came back after settle win=$active round=$yoyoBackRounds")
+                    yoyoBackStep(token)
+                } else {
+                    YoyoLog.write("S2", "yoyo still active after $yoyoBackRounds rounds; keeping flow")
+                    yoyoPanel(token, "settle-timeout")
+                }
+                return@postDelayed
+            }
+            yoyoPanel(token, "closed")
+        }, yoyoSettleMs)
     }
 
     /** YOYO is gone (or was tapped away); show the mic panel once for this hit. */
@@ -211,8 +270,17 @@ class PhoneA11yService : AccessibilityService() {
         if (token != yoyoHitToken || yoyoPanelShown) return
         yoyoPanelShown = true
         yoyoPanelAt = SystemClock.uptimeMillis()
-        YoyoLog.write("S2", "yoyo $how after ${yoyoPanelAt - yoyoHitAt}ms")
-        yoyoOverlay?.showFromHit()
+        yoyoDismissedId = yoyoCloseTarget
+        yoyoDismissedAt = yoyoPanelAt
+        YoyoLog.write("S2", "yoyo $how after ${yoyoPanelAt - yoyoHitAt}ms show=$yoyoShowPanel")
+        if (yoyoShowPanel) {
+            yoyoOverlay?.showFromHit()
+        } else if (yoyoOverlay?.isLive == true) {
+            YoyoLog.write("S2", "live recording kept; YOYO dismissed only")
+        } else {
+            // The panel disappeared between the hit and the close (auto-hide): start fresh.
+            yoyoOverlay?.showFromHit()
+        }
     }
 
     /** One short tap; the service declares canPerformGestures. */
@@ -224,11 +292,12 @@ class PhoneA11yService : AccessibilityService() {
         runCatching { dispatchGesture(gesture, null, null) }
     }
 
-    private fun yoyoStillActive(): Boolean = runCatching {
-        windows.any { w ->
-            w.isActive && runCatching { w.root?.packageName }.getOrNull() == "com.hihonor.magicvoice"
-        }
-    }.getOrDefault(false)
+    /** The active magicvoice window, if YOYO is still on screen. */
+    private fun activeYoyoWindowId(): Int? = runCatching {
+        windows.firstOrNull { w ->
+            w.isActive && runCatching { w.root?.packageName }.getOrNull() == YoyoVoiceWatch.MAGICVOICE_PACKAGE
+        }?.id
+    }.getOrNull()
 
     /**
      * The system requests feedback interruption, not cancellation of the phone task.
