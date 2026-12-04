@@ -177,7 +177,7 @@
   "phoneDndShizukuInstalled": "Shizuku installed",
   "phoneDndShizukuRunning": "Shizuku running",
   "phoneDndShizukuGranted": "DSH Go allowed",
-  "phoneDndShizukuCompatibility": "This Android build and the official Shizuku are not fully compatible yet: the background screen may drop now and then and the app reconnects automatically; if it never connects, restart Shizuku or use self-ADB. (This Android version has compatibility issues with the official Shizuku release.",
+  "phoneDndShizukuCompatibility": "This Android build and the official Shizuku are not fully compatible yet: the background screen may drop occasionally and the app reconnects automatically; if it never connects, restart Shizuku or use self-ADB.",
   "phoneDndWirelessDebuggingOn": "Wireless debugging on",
   "phoneDndPaired": "Paired",
   "phoneDndConnected": "Connected",
