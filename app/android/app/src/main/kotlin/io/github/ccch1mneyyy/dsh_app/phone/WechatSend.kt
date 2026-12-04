@@ -131,6 +131,27 @@ class WechatSend(
             }
             if (!host.isCurrent()) return Attempt(result(false, failure = "任务已停止，未发送"))
 
+            if (display == WechatDisplay.BACKGROUND && request.confirm != WechatConfirm.ALWAYS) {
+                // The background result list can lead with WeChat's own「搜索」row; the
+                // background sender already matches the exact contact name from the same
+                // frame before tapping, so the foreground first-row rule does not apply.
+                if (!host.copyToClipboard(request.text))
+                    return Attempt(result(false, failure = "写剪贴板失败，未发送"))
+                val expectedPick = WechatPick(
+                    request.name, WechatName.normalize(request.name), WechatRowKind.CONTACT,
+                )
+                val sent = backgroundOr(
+                    WechatBackgroundSend(false, true, "后台屏发送异常；消息可能已发出，请人工核对"),
+                ) { host.backgroundSend(request.text, expectedPick) }
+                val ok = sent.ok && sent.sent
+                return Attempt(
+                    result(ok, objectMatched = ok, sent = sent.sent, confirmedBy = if (ok) "name" else null,
+                        failure = if (ok) null else (sent.failure ?: "后台屏没有按发送"),
+                        objectName = request.name),
+                    fallback = !sent.sent,
+                )
+            }
+
             val first = when (val read = scan(display)) {
                 is Scan.Failed -> return Attempt(
                     result(false, failure = read.reason),
