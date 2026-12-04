@@ -1054,18 +1054,19 @@ class PhoneCore(
                 backgroundHeight = size.second
                 // Results can lag the paste; look a few times before failing closed.
                 var match: WechatOcrLine? = null
-                for (attempt in 1..3) {
+                for (attempt in 1..5) {
                     val frame = WechatOcrScale.toBaseline(WechatBackgroundOcr.frame(snap.text))
                     val lines = (frame as? WechatOcrFrame.Lines)?.lines.orEmpty()
                     match = lines
                         .filter { line ->
-                            val mid = (line.top + line.bottom) / 2
-                            WechatName.equivalent(WechatName.normalize(line.text), expected.normalized) &&
-                                kotlin.math.abs(mid - 465) <= 130
+                            // Any row below the search field can be the contact; the
+                            // visible「搜索」row above it simply won't match the name.
+                            line.top >= 250 &&
+                                WechatName.equivalent(WechatName.normalize(line.text), expected.normalized)
                         }
-                        .minByOrNull { kotlin.math.abs((it.top + it.bottom) / 2 - 465) }
+                        .minByOrNull { it.top }
                     if (match != null) break
-                    if (attempt < 3) {
+                    if (attempt < 5) {
                         env.sleep(1_200)
                         val again = observe(detail = true, image = true) ?: break
                         if (again.secure || again.packageName != WechatSend.WECHAT_PACKAGE) break
