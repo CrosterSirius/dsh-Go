@@ -85,7 +85,12 @@ class WechatSend(
 
             return when (request.display) {
                 WechatDisplay.FOREGROUND -> foreground()
-                WechatDisplay.BACKGROUND -> background().result
+                // Explicit background still falls back to foreground when nothing was
+                // sent: the person asked for this message, and foreground is reliable.
+                WechatDisplay.BACKGROUND -> {
+                    val attempt = background()
+                    if (attempt.fallback) foreground() else attempt.result
+                }
                 WechatDisplay.AUTO -> {
                     if (!backgroundOr(false) { host.backgroundAvailable() }) foreground() else {
                         val attempt = background()
