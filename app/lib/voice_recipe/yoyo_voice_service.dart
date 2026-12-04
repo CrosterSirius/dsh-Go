@@ -28,6 +28,7 @@ import 'voice_recipe.dart';
 import 'voice_recipe_backup.dart';
 import 'voice_recipe_builtins.dart';
 import 'voice_recipe_executor.dart';
+import 'voice_assistant_tts.dart';
 import 'voice_recipe_learner.dart';
 import 'voice_recipe_store.dart';
 import '../voice/streaming_asr.dart';
@@ -356,6 +357,8 @@ class YoyoVoiceService {
       if (identical(_learnCancel, cancel)) _learnCancel = null;
     }
     if (run != _run) return;
+    // 语音助手回复念出来（只念前两三句，见 speechTextForReply）。
+    unawaited(VoiceAssistantTts.speakReply(result.answer));
     final recipe = result.recipe;
     if (recipe != null) {
       try {

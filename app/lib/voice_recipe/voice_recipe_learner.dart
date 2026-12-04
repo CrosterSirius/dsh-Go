@@ -10,11 +10,14 @@ import 'voice_recipe.dart';
 import 'voice_recipe_blocks.dart';
 
 class VoiceRecipeLearnResult {
-  const VoiceRecipeLearnResult({this.recipe, this.error, this.foundBlock = false});
+  const VoiceRecipeLearnResult({this.recipe, this.error, this.foundBlock = false, this.answer});
 
   final VoiceRecipe? recipe;
   final String? error;
   final bool foundBlock;
+
+  /// 这一轮助手的回复原文（用于语音朗读）；没有回复时为 null。
+  final String? answer;
 }
 
 class VoiceRecipeLearner {
@@ -39,6 +42,7 @@ class VoiceRecipeLearner {
     var accepted = false;
     var promptSent = false;
     String? blockError;
+    var lastAnswer = '';
 
     void finish(VoiceRecipeLearnResult result) {
       if (done.isCompleted) return;
@@ -53,7 +57,7 @@ class VoiceRecipeLearner {
         return;
       }
       accepted = true;
-      finish(VoiceRecipeLearnResult(recipe: parsed.recipe, foundBlock: true));
+      finish(VoiceRecipeLearnResult(recipe: parsed.recipe, foundBlock: true, answer: lastAnswer));
     }
 
     bool inThisTurn(int seq) {
@@ -100,7 +104,8 @@ class VoiceRecipeLearner {
             }
             if (event is AssistantMessageEvent) {
               if (!inThisTurn(event.seq)) return;
-              inspectAnswer(event.message.text);
+              lastAnswer = event.message.text;
+              inspectAnswer(lastAnswer);
               return;
             }
             if (event is TurnEndedEvent) {
@@ -108,8 +113,8 @@ class VoiceRecipeLearner {
               if (userSeq != null && event.seq > userSeq!) {
                 finish(
                   blockError == null
-                      ? const VoiceRecipeLearnResult(foundBlock: false, error: '回复里没有 dsh-recipe。')
-                      : VoiceRecipeLearnResult(foundBlock: true, error: blockError),
+                      ? VoiceRecipeLearnResult(foundBlock: false, error: '回复里没有 dsh-recipe。', answer: lastAnswer)
+                      : VoiceRecipeLearnResult(foundBlock: true, error: blockError, answer: lastAnswer),
                 );
               }
             }
@@ -121,7 +126,7 @@ class VoiceRecipeLearner {
           cancelOnError: false,
         );
 
-    timer = Timer(timeout, () => finish(const VoiceRecipeLearnResult(error: '等回复超时。')));
+    timer = Timer(timeout, () => finish(VoiceRecipeLearnResult(error: '等回复超时。', answer: lastAnswer)));
     if (cancel != null) {
       unawaited(
         cancel.future.then((_) {
