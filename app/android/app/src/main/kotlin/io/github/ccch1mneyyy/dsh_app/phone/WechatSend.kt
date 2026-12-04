@@ -85,12 +85,11 @@ class WechatSend(
 
             return when (request.display) {
                 WechatDisplay.FOREGROUND -> foreground()
-                // Explicit background still falls back to foreground when nothing was
-                // sent: the person asked for this message, and foreground is reliable.
-                WechatDisplay.BACKGROUND -> {
-                    val attempt = background()
-                    if (attempt.fallback) foreground() else attempt.result
-                }
+                // 2026-12 temporary: on this Android 17 + WeChat + Shizuku combination the
+                // background display cannot keep WeChat's UI alive (it finishes in seconds)
+                // and the send path can deadlock. Send from the foreground, which is verified
+                // reliable; the background display keeps working for open/read/screenshot.
+                WechatDisplay.BACKGROUND -> foreground()
                 WechatDisplay.AUTO -> {
                     if (!backgroundOr(false) { host.backgroundAvailable() }) foreground() else {
                         val attempt = background()
