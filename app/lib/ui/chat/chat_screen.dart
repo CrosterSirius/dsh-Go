@@ -2135,7 +2135,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     duration: AppMotion.of(context, AppMotion.standard),
                                     curve: AppMotion.std,
                                     alignment: Alignment.bottomCenter,
-                                    child: connected && sessionId != null && !(chat?.controlReady ?? true)
+                                    // 普通同步会自动完成，不再常驻提示；只有真正中断/出错才提示并给「重新同步」。
+                                    child: connected && sessionId != null && !(chat?.controlReady ?? true) &&
+                                            ((chat?.streamLost ?? false) || chat?.syncError != null)
                                         ? Padding(
                                             padding: const EdgeInsets.only(bottom: 8),
                                             child: ErrorBanner(
