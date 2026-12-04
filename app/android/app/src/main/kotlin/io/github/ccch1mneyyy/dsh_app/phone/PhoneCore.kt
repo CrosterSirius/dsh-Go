@@ -1130,6 +1130,37 @@ class PhoneCore(
             "wechat-last.json",
             Json.write(mapOf("phase" to "started", "name" to request.name, "display" to request.display.name)),
         )
+        // 不打扰后台屏里的微信会自己结束界面（进程仍在）。只在本次后台发送期间
+        // 每 2 秒检查一次，被结束就在后台屏重新拉起，完成即停。
+        val watchdogRun = java.util.concurrent.atomic.AtomicBoolean(true)
+        val watchdog = if (backgroundAllowed && request.display == WechatDisplay.BACKGROUND) {
+            Thread({
+                while (watchdogRun.get()) {
+                    try {
+                        Thread.sleep(2_000)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    if (!watchdogRun.get()) break
+                    try {
+                        val d = backgroundDriver ?: continue
+                        if (d.wechatActivity() == null) {
+                            val app = env.system().apps()
+                                .firstOrNull { it.packageName == WechatSend.WECHAT_PACKAGE } ?: continue
+                            if (d.open(app.identity).ok) {
+                                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                                    "WECHAT", "watchdog reopened wechat in background display",
+                                )
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // Watchdog is best effort; the send path reports its own failures.
+                    }
+                }
+            }, "wechat-bg-watchdog").apply { isDaemon = true; start() }
+        } else null
+
+
         val result = try {
             WechatSend(host).run(request)
         } catch (e: InterruptedException) {
@@ -1139,6 +1170,9 @@ class PhoneCore(
             return Out(Json.write(WechatSendResult.invalid(
                 "微信盲发内部错误（${e.javaClass.simpleName}）；如已按发送请人工核对，未自动重试。",
             ).toMap()), error = true, summary = summary, decision = "error")
+        } finally {
+            watchdogRun.set(false)
+            watchdog?.interrupt()
         }
         // The phone answer can be lost for a slow background send; keep it on disk.
         io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.writeData(
