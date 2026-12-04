@@ -2314,7 +2314,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     connected: connected,
                                     running: chat?.running ?? false,
                                     stopping: chat?.stopping ?? false,
-                                    sessionReady: chat?.controlReady ?? true,
+                                    // Syncing still accepts a message: it waits in _send
+                                    // for the snapshot and goes out right after.
+                                    sessionReady: (chat?.controlReady ?? true) || (chat?.syncing ?? false),
                                     busy: _creating != null || _syncWait != null,
                                     // The header, the tool row and the strip
                                     // already say an approval waits: the hint

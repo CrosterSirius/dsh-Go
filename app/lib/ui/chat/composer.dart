@@ -259,7 +259,10 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   }
 
   void _send() {
-    if (!widget.connected || !widget.sessionReady || widget.busy) return;
+    // A syncing conversation may still take the message: the chat screen waits
+    // for the sync and sends it then (it is queued behind the snapshot), so the
+    // composer must not swallow the press.
+    if (!widget.connected || widget.busy) return;
     Feel.moment(Haptic.send, widget.sendSound ? Cue.send : null);
     widget.onSend();
   }
