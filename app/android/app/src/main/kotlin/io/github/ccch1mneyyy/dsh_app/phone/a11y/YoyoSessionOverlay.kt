@@ -73,11 +73,13 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             setGravity(Gravity.CENTER_VERTICAL)
         }
         val whale = TextView(context).apply {
-            text = "🐋"
-            textSize = 20f
+            text = "◉"
+            textSize = 16f
+            setTextColor(Color.parseColor("#7EE0D0"))
+            setPadding(0, 0, dp(6), 0)
         }
         val title = TextView(context).apply {
-            text = " DSH 语音"
+            text = "悠悠"
             setTextColor(Color.WHITE)
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
@@ -105,7 +107,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             text = "说完停一下，最多 15 秒。"
             setTextColor(Color.parseColor("#B8C4D0"))
             textSize = 11f
-            maxLines = 3
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, dp(3), 0, 0)
         }

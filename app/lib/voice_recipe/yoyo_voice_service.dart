@@ -582,8 +582,22 @@ class YoyoVoiceService {
       .join('、');
 
   static String _short(String text, int limit) {
-    final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return flat.length <= limit ? flat : '${flat.substring(0, limit)}…';
+    // 面板只说人话：去掉代码块、Markdown 记号；按“字”截断，避免把 emoji/汉字
+    // 切成半个码点变成乱码。
+    var flat = text
+        .replaceAll(RegExp(r'```[\s\S]*?```'), ' ')
+        .replaceAll(RegExp(r'`([^`\n]*)`'), r'$1')
+        .replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (m) => m.group(1) ?? ' ')
+        .replaceAll(RegExp(r'https?://\S+'), ' ')
+        .replaceAll(RegExp(r'^\s{0,3}#{1,6}\s*', multiLine: true), '')
+        .replaceAll(RegExp(r'^\s*[-*+]\s+', multiLine: true), '')
+        .replaceAll(RegExp(r'^\s*\d+[.)]\s+', multiLine: true), '')
+        .replaceAll(RegExp(r'[*_~|>]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final runes = flat.runes.toList();
+    if (runes.length <= limit) return flat;
+    return '${String.fromCharCodes(runes.take(limit))}…';
   }
 
   static String _describe(Object error) =>
