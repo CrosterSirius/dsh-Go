@@ -27,6 +27,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.ccch1mneyyy.dsh_app.voice.VoiceReadySound
 import io.github.ccch1mneyyy.dsh_app.voice.WavRecorder
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -40,6 +41,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private var bar: LevelBar? = null
 
     private var recorder: WavRecorder? = null
+    private val readySound = VoiceReadySound(service)
     private var session = 0
     private var lastLevelAt = 0L
     private val finishing = AtomicBoolean(false)
@@ -190,6 +192,9 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         YoyoLog.write("MIC", "started session=$session rate=${rec.sampleRate}")
         // The PCM frames are now flowing; Dart's Silero VAD decides when speech ends.
         YoyoVoiceChannel.started(session)
+        // The panel appearing is silent otherwise, and YOYO's exit time is not fixed:
+        // this is what tells the person "DSH is listening, speak now".
+        readySound.play()
         scheduleRecordingWatchdogs(rec)
     }
 
@@ -404,6 +409,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
 
     fun destroy() {
         hide()
+        readySound.release()
     }
 
     private fun dp(value: Int): Int =
