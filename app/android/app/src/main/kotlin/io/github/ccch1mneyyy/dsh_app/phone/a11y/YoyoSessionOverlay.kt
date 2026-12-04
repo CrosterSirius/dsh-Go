@@ -354,10 +354,10 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private fun scheduleHide(phase: String) {
         cancelHide()
         val delayMs = when (phase) {
-            // A failed turn is read in a second or two; the old 4 s felt like the bar
-            // was stuck, which is exactly what this auto-hide exists to avoid.
-            "error" -> 2_000L
-            "stopped" -> 2_000L
+            // A failed turn is read in a second or two; anything longer feels like the
+            // bar is stuck, which is exactly what this auto-hide exists to avoid.
+            "error" -> 1_500L
+            "stopped" -> 1_500L
             "sent" -> 20_000L
             else -> 8_000L
         }
