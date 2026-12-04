@@ -271,6 +271,24 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }
 
+    private var lastShizukuAsk = 0L
+
+    /** Shizuku granted nothing to this app (a reinstall/update resets it): ask while
+     *  the Activity is in front, at most every 30 s, so a dialog can actually appear. */
+    fun maybeRequestShizukuPermission() {
+        try {
+            val shizuku = background.startupShizuku()
+            if (!shizuku.running || shizuku.granted) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastShizukuAsk < 30_000) return
+            lastShizukuAsk = now
+            val asked = background.requestShizukuPermission()
+            io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("SHIZUKU", "foreground permission request=$asked")
+        } catch (error: Exception) {
+            io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("SHIZUKU", "permission request failed: ${error.javaClass.simpleName}")
+        }
+    }
+
     /** An update is about to replace this process: let go of 8787 first. */
     fun releaseGatewayPort() {
         io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("GW", "released for update")
