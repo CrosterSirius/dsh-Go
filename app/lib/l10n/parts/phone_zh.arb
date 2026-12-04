@@ -177,7 +177,7 @@
   "phoneDndShizukuInstalled": "已安装 Shizuku",
   "phoneDndShizukuRunning": "Shizuku 正在运行",
   "phoneDndShizukuGranted": "已授权给 DSH Go",
-  "phoneDndShizukuCompatibility": "这版 Android 与官方版 Shizuku 存在兼容问题。",
+  "phoneDndShizukuCompatibility": "这版 Android 与官方版 Shizuku 的适配还不完整：后台屏可能偶发掉线，App 会自动重连；如果一直连不上，重启一次 Shizuku 或改用自连 ADB。",
   "phoneDndWirelessDebuggingOn": "无线调试已打开",
   "phoneDndPaired": "已配对",
   "phoneDndConnected": "已连接",
