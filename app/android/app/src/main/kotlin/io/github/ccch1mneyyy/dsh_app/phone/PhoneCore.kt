@@ -1076,9 +1076,14 @@ class PhoneCore(
                         snap = again
                     }
                 }
-                val chosen = match ?: return failure(
-                    "后台屏搜索结果里没有「${WechatSend.clip(expected.text, 40)}」，未发送",
-                )
+                val chosen = match ?: run {
+                    // Leave the exact frame behind: diagnosing an OCR/search miss needs it.
+                    io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.writeData(
+                        "wechat-last-frame.txt",
+                        "search=${expected.normalized}\n----\n${snap.text}",
+                    )
+                    return failure("后台屏搜索结果里没有「${WechatSend.clip(expected.text, 40)}」，未发送")
+                }
                 val resultPoint = WechatOcrScale.toScreen(
                     (chosen.left + chosen.right) / 2, (chosen.top + chosen.bottom) / 2,
                     backgroundWidth, backgroundHeight,
