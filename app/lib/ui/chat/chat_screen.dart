@@ -2484,15 +2484,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     if (streamLost) return HeaderStatus(StatusTone.error, disconnected);
     switch (connection) {
       case DshConnectionState.reconnecting || DshConnectionState.connecting:
-        return remote
-            ? HeaderStatus(StatusTone.busy, appL10n.stateChatSynchronizing)
-            : HeaderStatus(StatusTone.warn, appL10n.chatReconnecting);
+        // 远程同步期间不提示「正在同步对话」：顶部保持常规标题即可。
+        return remote ? null : HeaderStatus(StatusTone.warn, appL10n.chatReconnecting);
       case DshConnectionState.unauthorized || DshConnectionState.closed:
         return HeaderStatus(StatusTone.error, disconnected);
       default:
         break;
     }
-    if (syncing) return HeaderStatus(StatusTone.busy, appL10n.stateChatSynchronizing);
+    if (syncing) return null; // 同步完成前不显示状态文字，避免打扰。
     if (stopping) return HeaderStatus(StatusTone.busy, appL10n.commonStopping);
     if (waiting != null) {
       return HeaderStatus(StatusTone.warn, waiting, spoken: spoken);
