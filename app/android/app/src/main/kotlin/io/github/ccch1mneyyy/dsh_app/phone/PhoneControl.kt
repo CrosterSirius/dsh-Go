@@ -236,49 +236,38 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }, ::prepareSkillRpc)
 
-    private val dndRestore = android.os.Handler(android.os.Looper.getMainLooper())
-    private var dndAttempts = 0
+    private val dndRestoreIo = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "dsh-dnd-restore").apply { isDaemon = true }
+    }
 
-    /** Retries the saved 不打扰 connection until it is ready: a launch-time attempt
-     *  often races the Android-shell bind and comes back transportBusy. */
+    /** Retries the saved 不打扰 connection until it is ready. Runs off the main
+     *  thread like the settings page does: Shizuku's bind is posted to main and
+     *  a caller on main would starve it. */
     fun ensureDndAutoRestore() {
         val prefs = app.getSharedPreferences("dsh_phone", android.content.Context.MODE_PRIVATE)
         if (!prefs.getBoolean("dnd_auto_restore", false)) return
         val mode = prefs.getString("dnd_auto_mode", "shizuku") ?: "shizuku"
-        dndAttempts = 0
-        fun attempt() {
+        dndRestoreIo.execute {
             try {
-                val ready = background.status()["ready"] == true
-                if (ready) { dndAttempts = 0; return }
-                if (dndAttempts >= 180) return
-                dndAttempts += 1
-                val result = background.setBackgroundMode(mode)
-                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
-                    "DND", "auto restore attempt $dndAttempts ok=${result["ok"]} reason=${result["reason"] ?: result["reasonCode"]}",
-                )
-                if (result["ok"] != true) dndRestore.postDelayed({ attempt() }, 5_000)
-            } catch (error: Exception) {
-                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("DND", "auto restore failed: ${error.javaClass.simpleName}")
+                // Same preparation the settings button does before connecting.
+                background.clearKeepForMode(mode)?.let { background.saveKeep(it) }
+                background.cancelRootSelection()
+            } catch (_: Exception) {
+                // Best effort; the connect below reports the real failure.
             }
-        }
-        dndRestore.post { attempt() }
-    }
-
-    private var lastShizukuAsk = 0L
-
-    /** Shizuku granted nothing to this app (a reinstall/update resets it): ask while
-     *  the Activity is in front, at most every 30 s, so a dialog can actually appear. */
-    fun maybeRequestShizukuPermission() {
-        try {
-            val shizuku = background.startupShizuku()
-            if (!shizuku.running || shizuku.granted) return
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastShizukuAsk < 30_000) return
-            lastShizukuAsk = now
-            val asked = background.requestShizukuPermission()
-            io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("SHIZUKU", "foreground permission request=$asked")
-        } catch (error: Exception) {
-            io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("SHIZUKU", "permission request failed: ${error.javaClass.simpleName}")
+            for (attempt in 1..180) {
+                try {
+                    if (background.status()["ready"] == true) return@execute
+                    val result = background.setBackgroundMode(mode)
+                    io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                        "DND", "auto restore attempt $attempt ok=${result["ok"]} reason=${result["reason"] ?: result["reasonCode"]}",
+                    )
+                    if (result["ok"] == true) return@execute
+                } catch (error: Exception) {
+                    io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("DND", "auto restore failed: ${error.javaClass.simpleName}")
+                }
+                try { Thread.sleep(5_000) } catch (_: InterruptedException) { return@execute }
+            }
         }
     }
 
