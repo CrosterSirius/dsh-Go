@@ -309,10 +309,12 @@ class YoyoVoiceService {
       await _setVoiceGlow(true);
       try {
         _panel('本地执行', detail: '“${_short(heard, 60)}”\n$label：${_callsSummary(match.recipe.calls)}', phase: 'executing');
+        unawaited(VoiceAssistantTts.speakAcknowledgment());
         final result = await _executor.execute(match.recipe.calls);
         if (run != _run) return;
         if (result.ok) {
           _panel('本地执行', detail: _short(result.text, 200), phase: 'done');
+          unawaited(VoiceAssistantTts.speakReply(result.text));
           return;
         }
         if (match.learned) {
@@ -344,6 +346,7 @@ class YoyoVoiceService {
     // 语音产生的回合都落在「语音助手」会话里：人不在它里面时先切过去。
     _showVoiceAssistantSession();
     _panel('已发送', detail: '“${_short(original, 60)}”\n等待会话回复学习配方…', phase: 'sent');
+    unawaited(VoiceAssistantTts.speakAcknowledgment());
     final cancel = Completer<void>();
     _learnCancel = cancel;
     VoiceRecipeLearnResult result;

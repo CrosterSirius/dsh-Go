@@ -18,6 +18,28 @@ class VoiceAssistantTts {
 
   static final CompanionVoice _voice = CompanionVoice();
   static bool _ready = false;
+  static int _lastAck = -1;
+
+  /// 收到指令时马上回一句，让老板知道听见了；每次换一个说法。
+  static Future<void> speakAcknowledgment() async {
+    const phrases = [
+      '好嘞，这就去办。',
+      '收到，交给我吧。',
+      '行，我看看。',
+      '好，马上弄。',
+      '嗯，我来处理。',
+      '得嘞，稍等一下哈。',
+      '好，这就开始。',
+      '收到，安排上了。',
+      '好嘞，等我一下。',
+    ];
+    var index = _lastAck;
+    while (phrases.length > 1 && index == _lastAck) {
+      index = DateTime.now().microsecondsSinceEpoch % phrases.length;
+    }
+    _lastAck = index;
+    await speakReply(phrases[index]);
+  }
 
   /// 念一句助手回复；[raw] 是聊天里的 Markdown 原文。
   static Future<void> speakReply(String? raw) async {
