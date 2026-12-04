@@ -1027,7 +1027,7 @@ class PhoneCore(
             override fun backgroundSend(text: String, expected: WechatPick): WechatBackgroundSend {
                 if (text.isBlank()) return failure("消息为空，未发送")
                 val d = driver() ?: return failure("后台屏未就绪")
-                val snap = observe(detail = true, image = true) ?: return failure("后台屏读屏失败")
+                var snap = observe(detail = true, image = true) ?: return failure("后台屏读屏失败")
                 if (snap.secure) return failure("后台屏是受保护页面，未发送")
                 if (snap.packageName != WechatSend.WECHAT_PACKAGE) return failure("后台屏前台不是微信")
                 if (chatting(d)) return failure("后台屏微信停在聊天页，未发送")
@@ -1036,25 +1036,34 @@ class PhoneCore(
                 val size = backgroundSize(snap.text, snap.image)
                 backgroundWidth = size.first
                 backgroundHeight = size.second
-                val frame = WechatOcrScale.toBaseline(WechatBackgroundOcr.frame(snap.text))
-                val lines = (frame as? WechatOcrFrame.Lines)?.lines
-                    ?: return failure("后台屏没有识别到搜索结果")
-                // WeChat may put device rows (「已登录Windows电脑」) above the real
-                // contact; match the requested name anywhere in the result list.
-                // Only rows in the first-result band count: a same-named row elsewhere
-                // (a header, the home list) must not be tapped after searching.
-                val match = lines
-                    .filter { line ->
-                        val mid = (line.top + line.bottom) / 2
-                        WechatName.equivalent(WechatName.normalize(line.text), expected.normalized) &&
-                            kotlin.math.abs(mid - 465) <= 130
+                // Results can lag the paste; look a few times before failing closed.
+                var match: WechatOcrLine? = null
+                for (attempt in 1..3) {
+                    val frame = WechatOcrScale.toBaseline(WechatBackgroundOcr.frame(snap.text))
+                    val lines = (frame as? WechatOcrFrame.Lines)?.lines.orEmpty()
+                    match = lines
+                        .filter { line ->
+                            val mid = (line.top + line.bottom) / 2
+                            WechatName.equivalent(WechatName.normalize(line.text), expected.normalized) &&
+                                kotlin.math.abs(mid - 465) <= 130
+                        }
+                        .minByOrNull { kotlin.math.abs((it.top + it.bottom) / 2 - 465) }
+                    if (match != null) break
+                    if (attempt < 3) {
+                        env.sleep(1_200)
+                        val again = observe(detail = true, image = true) ?: break
+                        if (again.secure || again.packageName != WechatSend.WECHAT_PACKAGE) break
+                        val againSize = backgroundSize(again.text, again.image)
+                        backgroundWidth = againSize.first
+                        backgroundHeight = againSize.second
+                        snap = again
                     }
-                    .minByOrNull { kotlin.math.abs((it.top + it.bottom) / 2 - 465) }
-                    ?: return failure(
-                        "后台屏搜索结果里没有「${WechatSend.clip(expected.text, 40)}」，未发送",
-                    )
+                }
+                val chosen = match ?: return failure(
+                    "后台屏搜索结果里没有「${WechatSend.clip(expected.text, 40)}」，未发送",
+                )
                 val resultPoint = WechatOcrScale.toScreen(
-                    (match.left + match.right) / 2, (match.top + match.bottom) / 2,
+                    (chosen.left + chosen.right) / 2, (chosen.top + chosen.bottom) / 2,
                     backgroundWidth, backgroundHeight,
                 ) ?: return failure("后台屏截图尺寸不可用")
                 d.acceptVisualObservation(snap.id)
