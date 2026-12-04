@@ -969,6 +969,22 @@ class PhoneCore(
                 backgroundHeight = size.second
                 val searchOpen = activity.contains("Search") || activity.contains("FTS")
                 if (!searchOpen) {
+                    // Coordinate injection needs a frame that carries its one-shot
+                    // credential. Some frames come back without it (window/frame
+                    // conditions); take a fresh one before tapping instead of failing.
+                    var frames = 0
+                    while (!snap.text.contains("截图坐标范围") && frames < 3) {
+                        env.sleep(800)
+                        val fresh = observe(detail = true, image = true) ?: break
+                        if (fresh.secure || fresh.packageName != WechatSend.WECHAT_PACKAGE) break
+                        val freshSize = backgroundSize(fresh.text, fresh.image)
+                        backgroundWidth = freshSize.first
+                        backgroundHeight = freshSize.second
+                        snap = fresh
+                        frames++
+                    }
+                    if (!snap.text.contains("截图坐标范围"))
+                        return "后台屏这一帧没有可用坐标凭据；请先 screen(image:true, background:true) 再发送"
                     // The background display's WeChat has no status bar: the search
                     // icon sits higher and slightly left of the main-screen spot.
                     val point = WechatOcrScale.toScreen(795, 94, backgroundWidth, backgroundHeight)
