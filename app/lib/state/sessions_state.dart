@@ -21,6 +21,18 @@ import 'workspaces_state.dart';
 /// 私人助理的固定会话（与桌面端同一个）。它在抽屉里有自己的入口，不再作为一行出现在列表里。
 const privateAssistantSessionId = 'session-b5f823b5-e8c3-4815-990b-e3cc9f316837';
 
+/// 语音助手的固定会话（已由服务端创建）。和私人助理一样，它在抽屉里有自己的入口，
+/// 不再作为一行出现在列表里；语音唤醒、语音指令产生的对话都落到这里。
+const voiceAssistantSessionId = 'session-d34d2e0c-436f-4555-97a2-3d9889eb3e85';
+
+/// 是否是抽屉里已有固定入口的会话（私人助理 / 语音助手）：它们不再作为列表行出现。
+/// [assistantId] 为 null（私人助理入口被设为不显示）时，那个会话留在列表里。
+bool isFixedDrawerSession(
+  String sessionId, {
+  required String? assistantId,
+  String? voiceAssistantId = voiceAssistantSessionId,
+}) => sessionId == assistantId || sessionId == voiceAssistantId;
+
 /// Default working directory for sessions created on the phone.
 String get localWorkspaceDir => LocalPaths.workspace;
 
@@ -138,6 +150,9 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
   /// Resolved private-assistant session for the current list (null hides it).
   String? _assistantId = privateAssistantSessionId;
 
+  /// 语音助手的固定会话：它没有可配置项，始终由抽屉顶部的入口打开、从列表里隐藏。
+  String? _voiceAssistantId = voiceAssistantSessionId;
+
   /// Bumped by every build and refresh: only the newest load may land.
   int _loadSeq = 0;
   int _appliedRefreshSeq = 0;
@@ -196,6 +211,8 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     _assistantId = configured == null
         ? privateAssistantSessionId
         : (configured.isEmpty ? null : configured);
+    // 语音助手没有可配置项：每次重建都指向同一个服务端会话，并从列表里隐藏。
+    _voiceAssistantId = voiceAssistantSessionId;
     final r = ref;
     _retireArchives();
     ref.listen(activeHostProvider, (previous, next) {
@@ -359,7 +376,11 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
                     !s.isSubagent &&
                     !_archived.contains(s.sessionId) &&
                     !pendingIds.contains(s.sessionId) &&
-                    s.sessionId != _assistantId &&
+                    !isFixedDrawerSession(
+                      s.sessionId,
+                      assistantId: _assistantId,
+                      voiceAssistantId: _voiceAssistantId,
+                    ) &&
                     !companion(host, s.sessionId),
               )
               .toList()
@@ -369,7 +390,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
   }
 
   /// Whether the Host still lists [sessionId], including rows hidden from the
-  /// drawer (the private assistant's fixed conversation).
+  /// drawer (the fixed conversations of 私人助理 and 语音助手).
   bool contains(String sessionId) => _all.any((s) => s.sessionId == sessionId);
 
   /// The last `session/list`, with the titles read since ([_readTitles]).

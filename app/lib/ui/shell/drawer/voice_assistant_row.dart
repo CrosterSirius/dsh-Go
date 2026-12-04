@@ -1,0 +1,122 @@
+// SPDX-FileCopyrightText: 2026 CikeSeven
+// SPDX-License-Identifier: MIT
+// See THIRD_PARTY_NOTICES.md.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../state/session_attention_state.dart'
+    show unreadSessionIdsProvider, pendingInteractionsProvider;
+import '../../../state/sessions_state.dart' show currentSessionProvider, sessionsProvider;
+import '../../common/status_dot.dart';
+import '../../theme/app_icons.dart';
+import '../../theme/theme.dart';
+
+/// 「语音助手」: the fixed conversation every voice interaction lands in (唤醒、
+/// 语音指令、语音确认). It sits above 「私人助理」, lights up like a selected
+/// conversation while that fixed session is the one on screen, and the session
+/// itself stays out of the list below.
+class VoiceAssistantRow extends ConsumerWidget {
+  const VoiceAssistantRow({super.key, required this.sessionId, required this.onTap});
+
+  final String sessionId;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(currentSessionProvider) == sessionId;
+    // The drawer filters this fixed session out of the state list, so read the
+    // controller's full snapshot (watch the state to rebuild on running changes).
+    ref.watch(sessionsProvider);
+    final summary = ref
+        .read(sessionsProvider.notifier)
+        .allSessions
+        .where((s) => s.sessionId == sessionId)
+        .firstOrNull;
+    final running = summary?.running ?? false;
+    final pending = ref.watch(pendingInteractionsProvider)[sessionId];
+    final unread = ref.watch(unreadSessionIdsProvider).contains(sessionId);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final shape = Squircle.border(AppShape.md);
+    // The same soft fill the drawer puts behind the current conversation.
+    final fill = scheme.primary.withValues(alpha: scheme.brightness == Brightness.dark ? 0.18 : 0.09);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: '语音助手',
+        onTap: onTap,
+        excludeSemantics: true,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            customBorder: shape,
+            child: Ink(
+              decoration: ShapeDecoration(
+                color: selected ? fill : Colors.transparent,
+                shape: shape,
+              ),
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  // The same microphone the voice panel uses.
+                  Icon(
+                    AppIcons.voice,
+                    size: 18,
+                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '语音助手',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontSize: 15,
+                        height: 1.4,
+                        color: scheme.onSurface,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  // 与普通会话行一致：待确认 > 正在生成 > 未读，否则不显示。
+                  if (pending != null)
+                    Text(
+                      pending.label,
+                      key: const ValueKey('voice-assistant-pending'),
+                      maxLines: 1,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: DshColors.of(context).warning,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    )
+                  else if (running)
+                    const StatusDot(
+                      key: ValueKey('voice-assistant-running'),
+                      tone: StatusTone.busy,
+                      size: 7,
+                    )
+                  else if (unread)
+                    Container(
+                      key: const ValueKey('voice-assistant-unread'),
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: scheme.onSurfaceVariant,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

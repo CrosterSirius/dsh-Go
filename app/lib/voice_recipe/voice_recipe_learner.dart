@@ -1,10 +1,11 @@
-// 未命中内置/学习规则时，把原文发到固定会话；只认该轮回复里的 dsh-recipe
-// 代码块。会话是用户自己的，回复也会照常出现在聊天里（代码块由 Markdown 隐藏）。
+// 未命中内置/学习规则时，把原文发到「语音助手」的固定会话；只认该轮回复里的
+// dsh-recipe 代码块。回复也会照常出现在聊天里（代码块由 Markdown 隐藏）。
 
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
 
+import '../state/sessions_state.dart' show voiceAssistantSessionId;
 import 'voice_recipe.dart';
 import 'voice_recipe_blocks.dart';
 
@@ -19,8 +20,8 @@ class VoiceRecipeLearnResult {
 class VoiceRecipeLearner {
   VoiceRecipeLearner({this.timeout = const Duration(seconds: 180)});
 
-  /// 固定会话：语音学习只在它里面进行。
-  static const String sessionId = 'session-b5f823b5-e8c3-4815-990b-e3cc9f316837';
+  /// 固定会话：语音学习、语音指令产生的对话都只在语音助手里进行。
+  static const String sessionId = voiceAssistantSessionId;
 
   final Duration timeout;
 

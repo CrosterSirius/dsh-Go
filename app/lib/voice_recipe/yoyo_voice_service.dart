@@ -1,6 +1,6 @@
 // YOYO 悬浮面板的 Dart 侧：接住原生录好的 WAV，云端识别，归一化，先查学习
-// 规则再查内置规则；命中就在 App 进程内分发手机工具，未命中就发到固定会话
-// 学习。面板上的状态全部由这里推回原生。
+// 规则再查内置规则；命中就在 App 进程内分发手机工具，未命中就发到「语音助手」
+// 固定会话学习（对话也落在那里）。面板上的状态全部由这里推回原生。
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -16,6 +16,7 @@ import '../state/streaming_asr_model_state.dart';
 import '../state/voice_model_state.dart' show voiceModelPlatformProvider;
 import '../state/voice_settings.dart';
 import '../state/connection_state.dart';
+import '../state/sessions_state.dart' show currentSessionProvider, voiceAssistantSessionId;
 import '../ui/chat/voice/voice_bridge.dart';
 import '../voice/streaming_pcm.dart';
 import '../voice/wav_pcm.dart';
@@ -323,6 +324,8 @@ class YoyoVoiceService {
       if (run == _run) _panel('无法发送', detail: '还没有连上主机。', phase: 'error');
       return;
     }
+    // 语音产生的回合都落在「语音助手」会话里：人不在它里面时先切过去。
+    _showVoiceAssistantSession();
     _panel('已发送', detail: '“${_short(original, 60)}”\n等待会话回复学习配方…', phase: 'sent');
     final cancel = Completer<void>();
     _learnCancel = cancel;
@@ -352,6 +355,12 @@ class YoyoVoiceService {
       return;
     }
     _panel('已发送', detail: result.error ?? (result.foundBlock ? '配方无效，没有学习。' : '回复里没有可学习的 dsh-recipe。'), phase: 'sent');
+  }
+
+  /// 把当前会话切到「语音助手」的固定会话；已经在那里时不再重复 select。
+  void _showVoiceAssistantSession() {
+    if (_ref.read(currentSessionProvider) == voiceAssistantSessionId) return;
+    _ref.read(currentSessionProvider.notifier).select(voiceAssistantSessionId);
   }
 
   Future<String> _transcribe(Uint8List wav) async {

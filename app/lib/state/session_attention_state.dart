@@ -242,7 +242,7 @@ class DrawerSeenController extends Notifier<DrawerSeen> {
     _markViewed();
   }
 
-  // 包含被抽屉过滤的固定会话（私人助理），否则它永远不会被标记未读。
+  // 包含被抽屉过滤的固定会话（私人助理 / 语音助手），否则它们永远不会被标记未读。
   List<SessionSummary> get _sessions => ref.read(sessionsProvider.notifier).allSessions;
 
   void _seedBaseline() {

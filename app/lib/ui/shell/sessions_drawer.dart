@@ -60,6 +60,7 @@ import 'drawer/drawer_list.dart';
 import 'drawer/private_assistant_row.dart';
 import 'drawer/selection_bars.dart';
 import 'drawer/session_deletion.dart';
+import 'drawer/voice_assistant_row.dart';
 import 'session_search_page.dart';
 
 export '../../state/drawer_view_state.dart' show SessionDay, sessionDayOf;
@@ -209,6 +210,15 @@ class SessionsDrawer extends ConsumerWidget {
           Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true)));
           // Close once the page covers us, so "back" lands on the chat.
           Future<void>.delayed(AppMotion.slow, onClose);
+        },
+      ),
+      // 语音助手: 语音唤醒/指令产生的对话都落在它里面，固定在抽屉顶部（在私人助理上面）。
+      VoiceAssistantRow(
+        sessionId: voiceAssistantSessionId,
+        onTap: () {
+          final known = ref.read(sessionsProvider.notifier).contains(voiceAssistantSessionId);
+          ref.read(currentSessionProvider.notifier).select(known ? voiceAssistantSessionId : null);
+          onClose();
         },
       ),
       // 私人助理: the configured conversation, one tap away (hidden when cleared).
