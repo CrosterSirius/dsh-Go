@@ -703,7 +703,7 @@
   "phoneDndConnectPortLabel": "连接端口",
   "phoneDndConnectPortHint": "在系统「无线调试」首页查看「IP 地址和端口」，填写冒号后的端口。请不要使用配对码页面的端口。",
   "phonePreviewTitle": "实时查看后台屏",
-  "phonePreviewDescription": "仅在预览可见时取帧。画面只留在本机；预览不可点击。",
+  "phonePreviewDescription": "后台屏画面只留在本机；预览不可点击。关闭后仍可后台截图供自动化使用。",
   "phonePreviewOpen": "查看后台屏",
   "phonePreviewTask": "预览任务 {taskId}",
   "@phonePreviewTask": {
