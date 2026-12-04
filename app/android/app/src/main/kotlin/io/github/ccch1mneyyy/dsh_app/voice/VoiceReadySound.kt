@@ -59,7 +59,7 @@ internal class VoiceReadySound(context: Context) {
     }
 
     private companion object {
-        /** The sample peaks at 0.88; 0.55 keeps the two notes soft but audible. */
-        const val VOLUME = 0.55f
+        /** The two knocks peak at 0.78; 0.38 keeps them light, the way a knuckle taps. */
+        const val VOLUME = 0.38f
     }
 }
