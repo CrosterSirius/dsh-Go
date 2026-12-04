@@ -29,7 +29,13 @@ internal class VoiceReadySound(context: Context) {
             .setAudioAttributes(attributes)
             .build()
         pool.setOnLoadCompleteListener { _, id, status ->
-            if (id == sampleId && status == 0) loaded = true
+            if (id != sampleId) return@setOnLoadCompleteListener
+            if (status == 0) {
+                loaded = true
+                YoyoLog.write("S2", "ready cue loaded sample=$id")
+            } else {
+                YoyoLog.write("S2", "ready cue load failed status=$status sample=$id")
+            }
         }
         sampleId = pool.load(context.applicationContext, R.raw.dsh_voice_ready, 1)
         YoyoLog.write("S2", "ready cue loading sample=$sampleId")
@@ -53,7 +59,7 @@ internal class VoiceReadySound(context: Context) {
     }
 
     private companion object {
-        /** The sample peaks at 0.8; 0.45 keeps the two notes soft but audible. */
-        const val VOLUME = 0.45f
+        /** The sample peaks at 0.88; 0.55 keeps the two notes soft but audible. */
+        const val VOLUME = 0.55f
     }
 }
