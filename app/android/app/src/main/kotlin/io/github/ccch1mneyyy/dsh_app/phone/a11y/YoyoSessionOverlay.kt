@@ -138,11 +138,24 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = dp(80)
         }
+        // 入场：从上方轻轻落下来，带一点放大，别硬邦邦地出现。
+        panel.alpha = 0f
+        panel.scaleX = 0.92f
+        panel.scaleY = 0.92f
+        panel.translationY = -dp(14).toFloat()
         val added = runCatching { manager.addView(panel, params) }.isSuccess
         if (!added) {
             YoyoLog.write("S2", "addView failed")
             return
         }
+        panel.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(240L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+            .start()
         root = panel
         wm = manager
         status = statusView
@@ -402,7 +415,18 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         stop = null
         bar = null
         phase = ""
-        if (panel != null && manager != null) runCatching { manager.removeView(panel) }
+        if (panel != null && manager != null) {
+            // 出场：缩一点、淡出去，再真正移除；不阻塞下一次唤起。
+            panel.animate()
+                .alpha(0f)
+                .scaleX(0.96f)
+                .scaleY(0.96f)
+                .translationY(-dp(8).toFloat())
+                .setDuration(160L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .withEndAction { runCatching { manager.removeView(panel) } }
+                .start()
+        }
         YoyoVoiceChannel.detachPanel(this)
         YoyoLog.write("S2", "overlay hidden")
     }
