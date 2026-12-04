@@ -22,17 +22,8 @@ class VoiceAssistantTts {
 
   /// 收到指令时马上回一句，让老板知道听见了；每次换一个说法。
   static Future<void> speakAcknowledgment() async {
-    const phrases = [
-      '好嘞，这就去办。',
-      '收到，交给我吧。',
-      '行，我看看。',
-      '好，马上弄。',
-      '嗯，我来处理。',
-      '得嘞，稍等一下哈。',
-      '好，这就开始。',
-      '收到，安排上了。',
-      '好嘞，等我一下。',
-    ];
+    // 执行指令的应答要短：两三个字，别念一串。
+    const phrases = ['好嘞。', '收到。', '来了。', '就去。', '嗯，办着。', '好，稍等。', '行。', '好。'];
     var index = _lastAck;
     while (phrases.length > 1 && index == _lastAck) {
       index = DateTime.now().microsecondsSinceEpoch % phrases.length;
