@@ -1234,7 +1234,10 @@ class PhoneCore(
             PhoneToolCatalog.CALENDAR_LIST -> Either.Right(emptyList())
             PhoneToolCatalog.WECHAT_SEND -> Either.Right(when (WechatDisplay.parse(a.str("display"))) {
                 WechatDisplay.FOREGROUND -> listOf(PhoneScreen.MAIN)
-                WechatDisplay.BACKGROUND -> listOf(PhoneScreen.BACKGROUND)
+                // Temporary (1.7.57+): the send itself runs in the foreground now, so do
+                // not lease/prepare the background display for it. It deadlocked on some
+                // Android 17 + Shizuku states before the tool ever ran.
+                WechatDisplay.BACKGROUND -> listOf(PhoneScreen.MAIN)
                 else -> listOf(PhoneScreen.MAIN) + if (env.backgroundAvailable())
                     listOf(PhoneScreen.BACKGROUND) else emptyList()
             })
