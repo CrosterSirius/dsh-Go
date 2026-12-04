@@ -10,6 +10,7 @@ import '../../../state/session_attention_state.dart'
 import '../../../state/sessions_state.dart'
     show currentSessionProvider, privateAssistantSessionId, sessionsProvider;
 import '../../common/status_dot.dart';
+import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 
 /// 「私人助理」: one fixed destination above the filters. On the server host it
@@ -64,6 +65,12 @@ class PrivateAssistantRow extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 children: [
+                  Icon(
+                    AppIcons.bot,
+                    size: 18,
+                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '私人助理',
