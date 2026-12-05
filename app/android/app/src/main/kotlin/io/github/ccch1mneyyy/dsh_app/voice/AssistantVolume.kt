@@ -45,7 +45,17 @@ internal object AssistantVolume {
             if (target != current) {
                 try {
                     am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-                    YoyoLog.write(TAG, "media volume boosted $current -> $target (max=$max)")
+                    val after = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(current)
+                    if (after != target) {
+                        // Some ROMs refuse background volume changes without throwing. Don't
+                        // pretend we boosted it; there is nothing to restore then.
+                        saved = null
+                        boosted = null
+                        YoyoLog.write(TAG, "media volume change refused $current -> $after (wanted $target)")
+                        return
+                    }
+                    boosted = after
+                    YoyoLog.write(TAG, "media volume boosted $current -> $after (max=$max)")
                 } catch (error: Throwable) {
                     saved = null
                     boosted = null
