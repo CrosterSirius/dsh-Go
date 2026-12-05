@@ -57,7 +57,8 @@
     <!-- flutter_webrtc's AudioSwitch asks for these; DSH Remote is data only and must not
          manage system audio routing. Its native audio module uses media attributes (webrtc_peer.dart). -->
     <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove" />
+    <!-- Used only by AssistantVolume: raise/restore media volume around YOYO speech. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- The rootfs contains plaintext credentials; exclude it from Android backup.
          TODO(targetSdk >= 31): also configure dataExtractionRules. -->

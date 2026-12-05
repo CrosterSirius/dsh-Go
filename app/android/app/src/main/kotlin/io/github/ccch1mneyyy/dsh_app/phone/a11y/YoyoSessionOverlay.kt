@@ -10,6 +10,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
 import io.github.ccch1mneyyy.dsh_app.companion.CompanionVoicePlugin
+import io.github.ccch1mneyyy.dsh_app.voice.AssistantVolume
 
 import android.Manifest
 import android.content.Context
@@ -178,6 +179,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         // 上一轮悠悠的朗读要先停下并让出音频通道，否则这次唤醒录不到声音。
         runCatching { CompanionVoicePlugin.stopForWake() }
         YoyoLog.write("S2", "wake: stopped previous speech")
+        AssistantVolume.boost(service)
         if (session > 0 && !terminal) YoyoVoiceChannel.cancel(session)
         terminal = false
         lastLevelAt = 0L
@@ -436,6 +438,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private fun hide() = hide(cancelSession = !terminal)
 
     private fun hide(cancelSession: Boolean) {
+        AssistantVolume.restore(service)
         if (cancelSession && session > 0) YoyoVoiceChannel.cancel(session)
         cancelPanelTimers()
         cancelReadyCue()

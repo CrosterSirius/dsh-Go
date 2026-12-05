@@ -13,6 +13,7 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.github.ccch1mneyyy.dsh_app.nativemedia.ClipPlayer
+import io.github.ccch1mneyyy.dsh_app.voice.AssistantVolume
 import java.io.File
 import java.util.Locale
 
@@ -33,18 +34,6 @@ import java.util.Locale
  * saying. A refused request still speaks, as before: focus is for the others, not a gate on her voice.
  */
 class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
-    companion object {
-        @Volatile private var instance: CompanionVoicePlugin? = null
-
-        /**
-         * 唤醒录音前把悠悠自己的声音停掉并释放音频焦点：否则刚说完话又立刻唤醒时，
-         * 播放器还占着音频通道，录音拿到的是一串静音，面板上没有任何电平。
-         */
-        internal fun stopForWake() {
-            instance?.let { plugin -> plugin.main.post { plugin.stopSpeechNow() } }
-        }
-    }
-
     private fun stopSpeechNow() {
         runCatching { tts?.stop() }
         speaking.clear()
@@ -52,6 +41,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         player = null
         playing = null
         abandonFocus()
+        AssistantVolume.restore(context)
     }
     private lateinit var methods: MethodChannel
     private lateinit var context: Context
@@ -85,6 +75,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         playing = null
         player?.release()
         player = null
+        AssistantVolume.restore(context)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -98,6 +89,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 abandonFocus()
                 playing = null
                 player?.release()
+                AssistantVolume.restore(context)
                 result.success(null)
             }
             else -> result.notImplemented()
@@ -148,10 +140,11 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         engine.setPitch((call.argument<Double>("pitch") ?: 1.0).toFloat())
         val queue = if (call.argument<Boolean>("flush") == true) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         if (queue == TextToSpeech.QUEUE_FLUSH) speaking.clear()
-        // Others duck before her first word.
+        // Others duck before her first word; while YOYO is up, the media volume is held up too.
+        AssistantVolume.onSpeechStart()
         requestFocus()
         if (engine.speak(text, queue, Bundle(), id) != TextToSpeech.SUCCESS) {
-            if (speaking.isEmpty()) abandonFocus()
+            if (speaking.isEmpty()) abortSpeech()
             return false
         }
         speaking += id
@@ -165,6 +158,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 // Her next line often follows within a moment: others don't bob back up in between.
                 main.removeCallbacks(release)
                 main.postDelayed(release, 1_000)
+                AssistantVolume.onSpeechEnd(context)
             }
         }
     }
@@ -203,6 +197,12 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         runCatching { audio?.abandonAudioFocusRequest(request) }
     }
 
+    /** A failed speak start: release focus and let the panel volume return. */
+    private fun abortSpeech() {
+        abandonFocus()
+        AssistantVolume.onSpeechEnd(context)
+    }
+
     // An external voice's sentence, as an audio file the app fetched: one at a time, through the
     // same player as plugin clips (audio focus, interruptions, late callbacks all handled there).
     private var player: ClipPlayer? = null
@@ -218,17 +218,32 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             object : ClipPlayer.Listener {
                 override fun onStarted() = send("start", playing)
 
-                override fun onEnded() = send("done", playing.also { playing = null })
+                override fun onEnded() {
+                    AssistantVolume.onSpeechEnd(context)
+                    send("done", playing.also { playing = null })
+                }
 
-                override fun onStopped(reason: String) = send("stopped", playing.also { playing = null })
+                override fun onStopped(reason: String) {
+                    AssistantVolume.onSpeechEnd(context)
+                    send("stopped", playing.also { playing = null })
+                }
 
-                override fun onError(reason: String) = send("error", playing.also { playing = null })
+                override fun onError(reason: String) {
+                    AssistantVolume.onSpeechEnd(context)
+                    send("error", playing.also { playing = null })
+                }
             },
         ).also { player = it }
         // The one before ends here; nothing more comes from it.
         playing?.let { send("stopped", it) }
         playing = id
-        return clips.play(file).also { if (!it) playing = null }
+        AssistantVolume.onSpeechStart()
+        return clips.play(file).also {
+            if (!it) {
+                playing = null
+                AssistantVolume.onSpeechEnd(context)
+            }
+        }
     }
 
     private fun send(type: String, id: String?, start: Int? = null, end: Int? = null) {
@@ -256,6 +271,16 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     companion object {
         private const val CHANNEL = "dsh/companion_voice"
+
+        @Volatile private var instance: CompanionVoicePlugin? = null
+
+        /**
+         * 唤醒录音前把悠悠自己的声音停掉并释放音频焦点：否则刚说完话又立刻唤醒时，
+         * 播放器还占着音频通道，录音拿到的是一串静音，面板上没有任何电平。
+         */
+        internal fun stopForWake() {
+            instance?.let { plugin -> plugin.main.post { plugin.stopSpeechNow() } }
+        }
 
         /** The same as an external voice's sentences (ClipPlayer): speech on the media volume. */
         private val SPEECH: AudioAttributes = AudioAttributes.Builder()
