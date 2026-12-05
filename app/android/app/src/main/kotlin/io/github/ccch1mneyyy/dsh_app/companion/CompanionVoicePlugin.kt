@@ -203,6 +203,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
                 override fun onError(reason: String) = send("error", playing.also { playing = null })
             },
+            assistant = true,
         ).also { player = it }
         // The one before ends here; nothing more comes from it.
         playing?.let { send("stopped", it) }
