@@ -1,4 +1,4 @@
-// 通知的「主动反应」：微信/QQ 来了先念出来；短信只转发，不朗读。
+// 通知的「主动反应」：微信/QQ 来了先念出来；短信只转发，不朗读、不提醒。
 // 记录本身由原生 DshNotificationLog 写文件，这里周期读取。
 //
 // 只处理消息类应用，频率受限，避免刷屏和误操作；不回声、不回发消息。
@@ -214,8 +214,10 @@ class NotificationWatcher {
     if (client == null) return;
     _lastForward = now;
     final who = title.isEmpty ? '（无标题）' : title;
-    final body = '〔手机通知〕$app · $who\n$text\n'
-        '（通知监听自动转发：判断要不要提醒老板；不需要就简单记下，不要每次都操作手机。）';
+    final instruction = app == '短信'
+        ? '（通知监听自动转发：短信只记录到会话，不用提醒老板，也不用回复或操作手机。）'
+        : '（通知监听自动转发：判断要不要提醒老板；不需要就简单记下，不要每次都操作手机。）';
+    final body = '〔手机通知〕$app · $who\n$text\n$instruction';
     try {
       await client.prompt(voiceAssistantSessionId, body);
     } on Object {
