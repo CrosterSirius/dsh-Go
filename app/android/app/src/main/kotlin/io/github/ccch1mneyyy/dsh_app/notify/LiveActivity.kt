@@ -109,6 +109,17 @@ object LiveActivity {
     }
 
     /**
+     * 一轮工作结束（彩光灭 / 会话回合结束）：把可能残留的手机操控状态一并收尾，别让
+     * 「DSH 正在操作手机」赖在通知栏。不动用户的 enabled 设置。
+     */
+    fun finishWork(context: Context) {
+        val ctx = attach(context)
+        runCatching { PhoneControl.peek()?.endLiveSelection("work-ended") }
+        agent = null
+        refresh(ctx)
+    }
+
+    /**
      * Dart's part: whether the live activity is on ([enabled], kept for phone control while no
      * engine runs), the pet pack the pictures come from, and what the agent is doing (null: nothing).
      */

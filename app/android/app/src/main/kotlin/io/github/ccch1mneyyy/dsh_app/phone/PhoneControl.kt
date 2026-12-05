@@ -878,6 +878,18 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     }
 
     /** One coherent task/owner/line snapshot; never splice another execution's line into its id. */
+    /** 一轮结束：收尾手机操控状态并撤掉实时活动通知。 */
+    fun onWorkEnded() {
+        runCatching { endLiveSelection("work-ended") }
+        io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)
+    }
+
+    /** 结束当前显示中的手机操控任务（一轮工作结束时收尾用）。 */
+    fun endLiveSelection(reason: String): Boolean {
+        val controls = displaySelection.controls { task, owner, why -> stopOwner(task, owner, why) } ?: return false
+        return controls.stop(reason)
+    }
+
     fun liveTask(): LiveTask? = displaySelection.view()?.let {
         LiveTask(it.state.id, it.line, it.state.app, it.state.paused)
     }
@@ -1384,12 +1396,15 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         fun controlTurnActiveChanged(active: Boolean) {
             turnActive = active
             io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onTurnActiveChanged()
+            if (!active) peek()?.onWorkEnded()
         }
 
         fun controlVoiceGlowChanged(active: Boolean) {
             if (voiceGlow == active) return
             voiceGlow = active
             io.github.ccch1mneyyy.dsh_app.phone.a11y.ControlOverlay.active?.onVoiceGlowChanged()
+            // 彩光灭 = 这轮语音操作结束，手机操控通知也该撤。
+            if (!active) peek()?.onWorkEnded()
         }
 
         const val SERVER_VERSION = "1"
