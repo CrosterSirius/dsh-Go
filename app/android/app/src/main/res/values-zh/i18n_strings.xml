@@ -44,9 +44,12 @@
     </plurals>
     <string name="notify_new_reminder">有新提醒</string>
     <string name="live_channel">实时活动</string>
-    <string name="live_channel_description">DSH 在干活、等你处理或在操作手机时，显示在状态栏和锁屏上</string>
-    <string name="live_chip_phone">操作中</string>
-    <string name="live_chip_paused">已暂停</string>
+    <string name="live_channel_description">悠悠在干活、等你处理或在操作手机时，显示在状态栏和锁屏上</string>
+    <string name="live_chip_phone">我来点</string>
+    <string name="live_chip_paused">歇一下</string>
+    <string name="live_public_phone">悠悠在操作手机</string>
+    <string name="live_public_paused">悠悠停了一下</string>
+    <string name="live_phone_step_next">下一步</string>
     <string name="live_phone_pause">暂停</string>
     <string name="live_phone_resume">继续</string>
     <!-- overlay -->
@@ -168,6 +171,10 @@
     <string name="pet_answer_failed">没成功，去 App 里处理</string>
     <!-- phone -->
     <string name="phone_running">DSH 正在操作手机</string>
+    <string name="phone_running_live">在帮你操作手机</string>
+    <string name="phone_running_app">在帮你点%1$s</string>
+    <string name="phone_paused_title">先停一下</string>
+    <string name="phone_paused_text">已暂停，等你</string>
     <string name="phone_a11y_connecting">无障碍服务还没连上，稍等几秒再试，或到系统设置里关掉再打开。</string>
     <string name="phone_a11y_off">还没有开启无障碍。</string>
     <string name="phone_a11y_unavailable">无障碍现在不可用。</string>

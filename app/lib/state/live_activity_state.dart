@@ -13,25 +13,36 @@ import '../pets/pet_state.dart';
 import 'android_features.dart';
 import 'appearance_state.dart';
 import 'notify_state.dart';
+import 'voice_panel_state.dart';
 
 export '../notify/live_activity.dart';
 
 /// Titles seen running or focused, so a finished conversation keeps its name.
 final _liveTitlesProvider = Provider<Map<PetTarget, String>>((ref) => <PetTarget, String>{});
 
+/// When each running conversation started, so a completion can still show its
+/// duration after the run is gone.
+final _liveStartsProvider = Provider<Map<PetTarget, DateTime>>((ref) => <PetTarget, DateTime>{});
+
 /// What the live activity shows now; null: nothing. Reads the pet's own
 /// signals, so it sees exactly what the pet sees.
 final liveActivityProvider = Provider<LiveActivity?>((ref) {
   final signals = ref.watch(petSignalsProvider);
   final titles = ref.watch(_liveTitlesProvider);
+  final starts = ref.watch(_liveStartsProvider);
   learnLiveTitles(titles, signals.runs, focus: signals.focus);
+  learnLiveStarts(starts, signals.runs);
   final prefs = ref.watch(notifyPrefsProvider);
+  final phase = ref.watch(yoyoVoicePhaseProvider);
   return liveActivityOf(
     pet: ref.watch(petStateProvider),
     runs: signals.runs,
     pending: signals.pending,
     focus: signals.focus,
     titles: titles,
+    starts: starts,
+    listening: phase == 'listening' || phase == 'hearing',
+    voiceDone: phase == 'done' || phase == 'learned',
     showDone: prefs.done,
     showFailed: prefs.failed,
   );

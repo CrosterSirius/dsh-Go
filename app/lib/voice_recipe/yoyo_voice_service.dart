@@ -14,6 +14,7 @@ import '../speech/deepseek_speech.dart';
 import '../speech/voice_cloud.dart';
 import '../state/streaming_asr_model_state.dart';
 import '../state/voice_model_state.dart' show voiceModelPlatformProvider;
+import '../state/voice_panel_state.dart';
 import '../state/voice_settings.dart';
 import '../state/connection_state.dart';
 
@@ -51,6 +52,7 @@ class YoyoVoiceService {
   int _confirmSession = 0;
   Completer<void>? _learnCancel;
   YoyoVadSession? _vad;
+  Timer? _phaseReset;
 
   void start() {
     if (_started) return;
@@ -63,6 +65,8 @@ class YoyoVoiceService {
 
   void dispose() {
     _run++;
+    _phaseReset?.cancel();
+    _phaseReset = null;
     _learnCancel?.complete();
     _learnCancel = null;
     unawaited(_vad?.cancel());
@@ -577,6 +581,24 @@ class YoyoVoiceService {
   }
 
   void _panel(String status, {String detail = '', String phase = ''}) {
+    // 胶囊和语音面板说同一件事：在听/本地完成由这里喂给实时活动。
+    if (_ref.read(yoyoVoicePhaseProvider) != phase) {
+      _ref.read(yoyoVoicePhaseProvider.notifier).setPhase(phase);
+    }
+    _phaseReset?.cancel();
+    _phaseReset = null;
+    final hold = switch (phase) {
+      'done' || 'learned' => const Duration(seconds: 8),
+      'error' || 'stopped' => const Duration(milliseconds: 1500),
+      _ => null,
+    };
+    if (hold != null) {
+      _phaseReset = Timer(hold, () {
+        if (_ref.read(yoyoVoicePhaseProvider) == phase) {
+          _ref.read(yoyoVoicePhaseProvider.notifier).setPhase('');
+        }
+      });
+    }
     unawaited(
       channel
           .invokeMethod<void>('setPanel', {'status': status, 'detail': detail, 'phase': phase})

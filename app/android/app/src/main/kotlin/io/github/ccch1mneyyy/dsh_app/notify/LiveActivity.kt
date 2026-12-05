@@ -7,10 +7,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -42,16 +46,15 @@ import io.github.ccch1mneyyy.dsh_app.theme.ThemeAccent
  * (`canPostPromotedNotifications`, Android 16 QPR1+), or HyperOS taking the focus template.
  * Elsewhere — OriginOS 6's QPR0 framework compiles promotion out — nothing is posted.
  *
- * Promotion checks the notification and the `POST_PROMOTED_NOTIFICATIONS` permission, not the
- * target SDK, so targetSdk 28 is no obstacle; [EXTRA_REQUEST_PROMOTED_ONGOING] is spelled out
- * because it is public only from SDK 36.1. Updates run on one background thread, at most one post
- * per [MIN_GAP_MS] (NotificationManager drops bursts); the post is refreshed while it lasts and
- * times out otherwise, so a process that died doesn't leave 「工作中」 behind.
+ * 空闲时不发（老板 2026-12-05 定的）：没有在跑的、没有等待、不在听、没有完成/失败，就收掉。
  *
  * Content: [LiveContent]. The agent's part comes from Dart ([update]); phone control's is read
  * here ([PhoneControl.liveTask]) whenever it changes ([refresh]): the app's icon, 「微信 · 点「发送」」,
  * 暂停 / 继续 and 停止, and a tap that goes back to the chat (pausing a task on the person's own
  * screen first, as the floating bar's 回到 DSH Go does).
+ *
+ * 大图标是「悠悠玻璃珠」：状态色的径向渐变、左上高光、细边，宠物或目标 App 图标在中间。
+ * 系统胶囊的壳是系统画的，渐变/模糊改不了；能做的是这张图标和自家悬浮玻璃（OverlayLook）。
  *
  * Where the phone's own island shows it ([islandShows]), the floating bar steps aside for it
  * (「用系统灵动岛显示」, ControlOverlay).
@@ -68,7 +71,15 @@ object LiveActivity {
     private const val MIN_GAP_MS = 600L
     private const val REFRESH_MS = 4 * 60_000L
     private const val TIMEOUT_MS = 10 * 60_000L
-    private const val ENDING_TIMEOUT_MS = 15_000L
+
+    /** A terminal state's dwell (8 s done, 30 s failed); a listening state's safety cap is 20 s. */
+    private const val DONE_MS = 8_000L
+    private const val FAILED_MS = 30_000L
+    private const val LISTEN_MAX_MS = 20_000L
+
+    /** A listening state stays at least this long, so a quick local command doesn't flash it. */
+    private const val MIN_LISTEN_MS = 1_200L
+
     /** 一段工作和下一段之间留点宽限：连续几次手机操作之间胶囊不要一闪一闪。 */
     private const val GRACE_MS = 20_000L
     private const val PORTRAIT_DP = 64
@@ -88,10 +99,14 @@ object LiveActivity {
     /** Unknown at start: a post of an earlier process may still be up. */
     private var posted = true
     private var postedAt = 0L
+    /** When the current terminal/listening/phone-grace post should come down; 0: no such timer. */
+    private var endAt = 0L
     private var phoneTask = 0L
     private var phoneSince = 0L
     private var portraitKey: String? = null
     private var portrait: Bitmap? = null
+    private var phoneBead: Bitmap? = null
+    private var phoneBeadKey: String? = null
 
     /** The app DSH works in and its icon as the island shows it (the floating bar found it; [setPhoneIcon]). */
     @Volatile private var phoneIcon: Pair<String, Bitmap>? = null
@@ -222,14 +237,18 @@ object LiveActivity {
     fun setPhoneIcon(context: Context, label: String, icon: Drawable) {
         if (phoneIcon?.first == label) return
         val ctx = attach(context)
-        val px = (PORTRAIT_DP * ctx.resources.displayMetrics.density).toInt().coerceIn(96, 256)
+        val px = portraitPx(ctx)
         val bitmap = runCatching {
             Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
                 IconPainter().draw(Canvas(b), icon.constantState?.newDrawable(ctx.resources)?.mutate() ?: icon, px / 2f, px / 2f, px.toFloat(), 1f)
             }
         }.getOrNull() ?: return
         phoneIcon = label to bitmap
-        refresh(ctx)
+        handler.post {
+            phoneBead = null
+            phoneBeadKey = null
+            refresh(ctx)
+        }
     }
 
     /** The system page with this app's 「实时活动」 switch (Android 16 QPR1+); check it resolves. */
@@ -256,26 +275,67 @@ object LiveActivity {
     private fun apply() {
         val ctx = app ?: return
         checkIsland(ctx)
-        val content = if (enabled(ctx) && (canPromote(ctx) || XiaomiFocus.allowed(ctx))) {
+        if (!enabled(ctx)) {
+            handler.removeCallbacks(repost)
+            handler.removeCallbacks(endNow)
+            endAt = 0L
+            handler.post(endNow)
+            return
+        }
+        val content = if (canPromote(ctx) || XiaomiFocus.allowed(ctx)) {
             LiveContent.pick(phoneContent(ctx), agent)
         } else {
             null
         }
-        if (content == null) {
-            handler.removeCallbacks(repost)
-            // 不立刻撤：手机操作是一条条工具调用，中间停顿时先留着，宽限期内没新内容
-            // 再收掉。否则胶囊会一会儿有一会儿没有。
-            if (posted) handler.postDelayed(endNow, GRACE_MS)
+        val now = SystemClock.elapsedRealtime()
+
+        // 在听至少留 1.2 秒：本地快命令（在听→搞定啦）别一闪而过。
+        if (shown?.kind == LiveContent.Kind.LISTENING && content != shown && now - postedAt < MIN_LISTEN_MS) {
+            handler.removeCallbacks(applyNow)
+            handler.postDelayed(applyNow, MIN_LISTEN_MS - (now - postedAt))
             return
         }
-        handler.removeCallbacks(endNow)
+
+        if (content == null) {
+            handler.removeCallbacks(repost)
+            val current = shown
+            // A finish keeps its 8/30 s even if Dart moves on (the pet's mood returns to idle).
+            if (current?.ending == true && now < endAt) return
+            // 手机操控是一条条工具调用，中间停顿时先留着，宽限期内没新内容再收掉。
+            if (current?.kind == LiveContent.Kind.PHONE && posted) {
+                if (now < endAt) return
+                endAt = now + GRACE_MS
+                handler.removeCallbacks(endNow)
+                handler.postDelayed(endNow, GRACE_MS)
+                return
+            }
+            handler.removeCallbacks(endNow)
+            endAt = 0L
+            handler.post(endNow)
+            return
+        }
         if (content == shown) return
+        handler.removeCallbacks(endNow)
         runCatching { post(ctx, content) }.onFailure { return }
         posted = true
         shown = content
-        postedAt = SystemClock.elapsedRealtime()
+        postedAt = now
         handler.removeCallbacks(repost)
-        if (!content.ending) handler.postDelayed(repost, REFRESH_MS)
+        when {
+            content.ending -> {
+                val dwell = if (content.kind == LiveContent.Kind.FAILED) FAILED_MS else DONE_MS
+                endAt = now + dwell
+                handler.postDelayed(endNow, dwell)
+            }
+            content.kind == LiveContent.Kind.LISTENING -> {
+                endAt = now + LISTEN_MAX_MS
+                handler.postDelayed(endNow, LISTEN_MAX_MS)
+            }
+            else -> {
+                endAt = 0L
+                handler.postDelayed(repost, REFRESH_MS)
+            }
+        }
     }
 
     private val endNow: Runnable = object : Runnable {
@@ -285,6 +345,7 @@ object LiveActivity {
             if (posted) nm(ctx).cancel(ID)
             posted = false
             shown = null
+            endAt = 0L
         }
     }
 
@@ -294,80 +355,111 @@ object LiveActivity {
             phoneTask = task.id
             phoneSince = System.currentTimeMillis()
         }
-        val title = AppStrings.get(ctx, R.string.phone_running)
+        val paused = task.paused
+        val app = task.app
+        val title = if (paused) {
+            AppStrings.get(ctx, R.string.phone_paused_title)
+        } else {
+            app?.let { AppStrings.get(ctx, R.string.phone_running_app, it) }
+                ?: AppStrings.get(ctx, R.string.phone_running_live)
+        }
         // 「微信 · 点「发送」」: the line without its 「DSH 正在操作 · 」, after the app.
-        val line = task.line?.let {
+        val step = task.line?.let {
             StatusLines(AppStrings.get(ctx, R.string.phone_waived_status), AppStrings.get(ctx, R.string.phone_acting)).parse(it).text
+        }?.takeIf { it.isNotBlank() }
+        val text = if (paused) {
+            AppStrings.get(ctx, R.string.phone_paused_text)
+        } else {
+            step ?: AppStrings.get(ctx, R.string.live_phone_step_next)
         }
         return LiveContent(
             kind = LiveContent.Kind.PHONE,
             title = title,
-            text = listOfNotNull(task.app, line).joinToString(" · "),
-            chip = AppStrings.get(ctx, if (task.paused) R.string.live_chip_paused else R.string.live_chip_phone),
-            publicText = title,
-            sinceMs = phoneSince,
+            text = text,
+            chip = AppStrings.get(ctx, if (paused) R.string.live_chip_paused else R.string.live_chip_phone),
+            publicText = AppStrings.get(ctx, if (paused) R.string.live_public_paused else R.string.live_public_phone),
+            sinceMs = if (paused) null else phoneSince,
             packId = packId,
             mood = "working",
             phoneTaskId = task.id,
-            phonePaused = task.paused,
-            iconApp = task.app?.takeIf { it == phoneIcon?.first },
+            phonePaused = paused,
+            iconApp = app?.takeIf { it == phoneIcon?.first },
         )
     }
 
     private fun post(ctx: Context, c: LiveContent) {
         val nm = nm(ctx)
         ensureChannel(ctx, nm)
-        val color = ThemeAccent.notificationColor(ctx)
+        val color = stateColor(ctx, c.kind)
+        val body = if (c.kind == LiveContent.Kind.DONE && c.sinceMs != null) {
+            c.text + " · " + LiveContent.durationText(System.currentTimeMillis() - c.sinceMs)
+        } else {
+            c.text
+        }
+        val content = if (body == c.text) c else c.copy(text = body)
         // Phone control shows the app DSH works in; otherwise the pet doing what the activity says.
-        val picture = c.iconApp?.let { app -> phoneIcon?.takeIf { it.first == app }?.second } ?: c.packId?.let { portraitOf(ctx, it, c.mood) }
+        val picture = content.iconApp?.let { appLabel ->
+            phoneIcon?.takeIf { it.first == appLabel }?.second?.let { raw ->
+                val key = "$appLabel/${content.kind.wire}"
+                if (key != phoneBeadKey) {
+                    phoneBead = glassBead(content.kind, raw, portraitPx(ctx), pixelArt = false)
+                    phoneBeadKey = key
+                }
+                phoneBead
+            }
+        } ?: content.packId?.let { portraitOf(ctx, it, content.mood, content.kind) }
         val builder = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(color)
-            .setContentTitle(c.title)
-            .setContentText(c.text.ifEmpty { null })
+            .setContentTitle(content.title)
+            .setContentText(content.text.ifEmpty { null })
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setCategory(if (c.busy) Notification.CATEGORY_PROGRESS else Notification.CATEGORY_STATUS)
+            .setCategory(if (content.busy) Notification.CATEGORY_PROGRESS else Notification.CATEGORY_STATUS)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(ctx, c, color))
-            .setContentIntent(openIntent(ctx, c))
-            .setTimeoutAfter(if (c.ending) ENDING_TIMEOUT_MS else TIMEOUT_MS)
+            .setPublicVersion(publicVersion(ctx, content, color))
+            .setContentIntent(openIntent(ctx, content))
+            .setTimeoutAfter(timeoutFor(content.kind))
             .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
-        val since = c.sinceMs
-        if (since != null && !c.ending) builder.setWhen(since).setShowWhen(true).setUsesChronometer(true) else builder.setShowWhen(false)
+        val since = content.sinceMs
+        if (since != null && !content.ending) {
+            builder.setWhen(since).setShowWhen(true).setUsesChronometer(true)
+        } else {
+            builder.setShowWhen(false)
+        }
         picture?.let(builder::setLargeIcon)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             builder.setStyle(
-                if (c.busy) {
+                if (content.busy) {
                     Notification.ProgressStyle()
                         .setProgressSegments(listOf(Notification.ProgressStyle.Segment(1).setColor(color)))
                         .setProgressIndeterminate(true)
                 } else {
-                    Notification.BigTextStyle().bigText(c.text)
+                    Notification.BigTextStyle().bigText(content.text)
                 },
             )
-            c.chipWords?.let(builder::setShortCriticalText)
-        } else if (c.busy) {
+            content.chipWords?.let(builder::setShortCriticalText)
+        } else if (content.busy) {
             builder.setProgress(0, 0, true)
         } else {
-            builder.setStyle(Notification.BigTextStyle().bigText(c.text))
+            builder.setStyle(Notification.BigTextStyle().bigText(content.text))
         }
-        if (c.kind == LiveContent.Kind.PHONE && c.phoneTaskId != null) {
+        if (content.kind == LiveContent.Kind.PHONE && content.phoneTaskId != null) {
             // 暂停 / 继续 first, as on the floating bar; 停止 after it.
             val pause = PendingIntent.getService(
-                ctx, ID + 1, DshService.phonePauseIntent(ctx, c.phoneTaskId, !c.phonePaused),
+                ctx, ID + 1, DshService.phonePauseIntent(ctx, content.phoneTaskId, !content.phonePaused),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val pauseLabel = AppStrings.get(ctx, if (c.phonePaused) R.string.live_phone_resume else R.string.live_phone_pause)
+            val pauseLabel = AppStrings.get(ctx, if (content.phonePaused) R.string.live_phone_resume else R.string.live_phone_pause)
             builder.addAction(Notification.Action.Builder(null, pauseLabel, pause).build())
             val stop = PendingIntent.getService(
-                ctx, ID, DshService.phoneStopIntent(ctx, c.phoneTaskId),
+                ctx, ID, DshService.phoneStopIntent(ctx, content.phoneTaskId),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             builder.addAction(Notification.Action.Builder(null, AppStrings.get(ctx, R.string.service_stop_phone), stop).build())
         }
         val icon = picture?.let(Icon::createWithBitmap) ?: Icon.createWithResource(ctx, R.mipmap.ic_launcher)
-        XiaomiFocus.apply(ctx, builder, c, icon)
+        XiaomiFocus.apply(ctx, builder, content, icon)
         nm.notify(ID, builder.build())
     }
 
@@ -398,13 +490,109 @@ object LiveActivity {
     }
 
     /** The pet doing what the activity says, in the shade and in HyperOS's island. */
-    private fun portraitOf(ctx: Context, pack: String, mood: String): Bitmap? {
-        val key = "$pack/$mood"
+    private fun portraitOf(ctx: Context, pack: String, mood: String, kind: LiveContent.Kind): Bitmap? {
+        val key = "$pack/$mood/${kind.wire}"
         if (key == portraitKey) return portrait
-        val px = (PORTRAIT_DP * ctx.resources.displayMetrics.density).toInt().coerceIn(96, 256)
-        portrait = PetOverlay.portrait(pack, mood, px)
+        val px = portraitPx(ctx)
+        // 在听用歪头听的帧；宠物包没有这帧就退回 idle。
+        val pet = PetOverlay.portrait(pack, if (kind == LiveContent.Kind.LISTENING) "listening" else mood, px) ?: return null
+        portrait = glassBead(kind, pet, px, pixelArt = true)
         portraitKey = key
         return portrait
+    }
+
+    private fun portraitPx(ctx: Context): Int =
+        (PORTRAIT_DP * ctx.resources.displayMetrics.density).toInt().coerceIn(96, 256)
+
+    private fun timeoutFor(kind: LiveContent.Kind): Long = when (kind) {
+        LiveContent.Kind.LISTENING -> LISTEN_MAX_MS
+        LiveContent.Kind.DONE -> DONE_MS
+        LiveContent.Kind.FAILED -> FAILED_MS
+        else -> TIMEOUT_MS
+    }
+
+    /** The notification accent: semantic states keep their own colour; the rest follows the theme. */
+    private fun stateColor(ctx: Context, kind: LiveContent.Kind): Int {
+        val night = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        return when (kind) {
+            LiveContent.Kind.LISTENING,
+            LiveContent.Kind.PHONE -> if (night) 0xFF7EE0D0.toInt() else 0xFF2E9E8F.toInt()
+            LiveContent.Kind.WAITING -> if (night) 0xFFF0B44C.toInt() else 0xFFB7791F.toInt()
+            LiveContent.Kind.FAILED -> if (night) 0xFFE69089.toInt() else 0xFFA54743.toInt()
+            else -> ThemeAccent.notificationColor(ctx)
+        }
+    }
+
+    /** The bright end of the state's gradient; the dark glass base keeps it readable on light shades. */
+    private fun beadColor(kind: LiveContent.Kind): Int = when (kind) {
+        LiveContent.Kind.LISTENING,
+        LiveContent.Kind.PHONE -> 0xFF7EE0D0.toInt()
+        LiveContent.Kind.WAITING -> 0xFFF0B44C.toInt()
+        LiveContent.Kind.FAILED -> 0xFFE69089.toInt()
+        else -> 0xFF97B1F0.toInt()
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int = (alpha shl 24) or (color and 0x00FFFFFF)
+
+    /**
+     * 悠悠玻璃珠：深色玻璃底、状态色径向渐变、左上高光、细边，宠物或目标 App 图标在中间。
+     * The system capsule only lets us paint the large icon; this is where the gradient/通透 lives.
+     */
+    private fun glassBead(kind: LiveContent.Kind, inner: Bitmap?, px: Int, pixelArt: Boolean): Bitmap {
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val cx = px / 2f
+        val cy = px / 2f
+        val radius = px * 0.48f
+        val bright = beadColor(kind)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val clip = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clip)
+
+        paint.color = 0x420B0D12.toInt()
+        canvas.drawCircle(cx, cy, radius, paint)
+
+        paint.shader = RadialGradient(
+            cx, cy - radius * 0.08f, radius,
+            intArrayOf(withAlpha(bright, 190), withAlpha(bright, 110), withAlpha(bright, 34), 0),
+            floatArrayOf(0f, 0.45f, 0.78f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(cx, cy, radius, paint)
+
+        paint.shader = RadialGradient(
+            cx - radius * 0.36f, cy - radius * 0.42f, radius * 0.62f,
+            intArrayOf(0x66FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(cx, cy, radius, paint)
+        paint.shader = null
+
+        if (inner != null) {
+            val innerRadius = radius * 0.74f
+            val dst = RectF(cx - innerRadius, cy - innerRadius, cx + innerRadius, cy + innerRadius)
+            val image = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = !pixelArt }
+            canvas.drawBitmap(inner, null, dst, image)
+            if (kind == LiveContent.Kind.PHONE) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = px * 0.008f
+                paint.color = 0x55FFFFFF
+                canvas.drawCircle(cx, cy, innerRadius * 1.04f, paint)
+            }
+        }
+        canvas.restore()
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = px * 0.013f
+        paint.color = 0x70FFFFFF
+        canvas.drawCircle(cx, cy, radius - paint.strokeWidth / 2f, paint)
+        val rect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+        paint.color = 0xB4FFFFFF.toInt()
+        canvas.drawArc(rect, 180f, 180f, false, paint)
+        paint.color = 0x26FFFFFF
+        canvas.drawArc(rect, 0f, 180f, false, paint)
+        return out
     }
 
     private fun ensureChannel(ctx: Context, nm: NotificationManager) {

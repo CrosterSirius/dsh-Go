@@ -122,7 +122,11 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             setPadding(dp(14), dp(10), dp(14), dp(12))
             background = GradientDrawable().apply {
                 setCornerRadius(dp(18).toFloat())
-                setColor(Color.parseColor("#E61A222C"))
+                setGradientType(GradientDrawable.LINEAR_GRADIENT)
+                setOrientation(GradientDrawable.Orientation.TOP_BOTTOM)
+                // 和实时活动同一套玻璃：上亮下暗、约 90% 不透明，细边收口。
+                setColors(intArrayOf(0xE62A2F3B.toInt(), 0xEB14171E.toInt()))
+                setStroke(dp(1), 0x2EFFFFFF)
             }
             addView(header)
             addView(statusView)

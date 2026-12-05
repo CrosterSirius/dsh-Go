@@ -47,9 +47,12 @@
     </plurals>
     <string name="notify_new_reminder">New reminder</string>
     <string name="live_channel">Live activity</string>
-    <string name="live_channel_description">What DSH is doing, waiting on, or doing on the phone, in the status bar and on the lock screen</string>
-    <string name="live_chip_phone">Acting</string>
+    <string name="live_channel_description">What Yoyo is doing, waiting on, or doing on the phone, in the status bar and on the lock screen</string>
+    <string name="live_chip_phone">On it</string>
     <string name="live_chip_paused">Paused</string>
+    <string name="live_public_phone">Yoyo is using your phone</string>
+    <string name="live_public_paused">Yoyo paused</string>
+    <string name="live_phone_step_next">Next step</string>
     <string name="live_phone_pause">Pause</string>
     <string name="live_phone_resume">Continue</string>
     <!-- overlay -->
@@ -173,6 +176,10 @@
     <string name="pet_answer_failed">Didn’t go through. Open the app</string>
     <!-- phone -->
     <string name="phone_running">DSH is controlling the phone</string>
+    <string name="phone_running_live">On your phone</string>
+    <string name="phone_running_app">On it: %1$s</string>
+    <string name="phone_paused_title">Taking a breather</string>
+    <string name="phone_paused_text">Paused, waiting for you</string>
     <string name="phone_a11y_connecting">Accessibility hasn’t connected. Wait a few seconds, or turn it off and on in Settings.</string>
     <string name="phone_a11y_off">Accessibility is off.</string>
     <string name="phone_a11y_unavailable">Accessibility is unavailable.</string>

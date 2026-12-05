@@ -36,6 +36,7 @@ data class LiveContent(
 ) {
     enum class Kind(val wire: String) {
         PHONE("phone"),
+        LISTENING("listening"),
         WAITING("waiting"),
         RUNNING("running"),
         DONE("done"),
@@ -84,5 +85,11 @@ data class LiveContent(
         const val TEXT_MAX = 160
         /** Android shows a chip's text whole up to about seven characters. */
         const val CHIP_MAX = 12
+
+        /** `0:42` / `2:10`: the completion's elapsed time, appended by native. */
+        fun durationText(ms: Long): String {
+            val total = (ms / 1000).coerceAtLeast(0)
+            return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+        }
     }
 }

@@ -156,7 +156,12 @@ internal class PetSprites(
         val source = sourceFor(id) ?: return null
         return try {
             val pack = source("pack.json")?.use { it.readBytes().toString(Charsets.UTF_8) }?.let(PetPack::parse) ?: return null
-            val anim = pack.primary(state, 0)
+            // 实时活动的「在听」用歪头帧；宠物包没有这帧就退回 idle。
+            val anim = if (state == "listening") {
+                pack.animations["idle-look"] ?: pack.primary("idle", 0)
+            } else {
+                pack.primary(state, 0)
+            }
             val cell = anim.frames.firstOrNull()?.cell ?: 0
             val col = cell % anim.cols
             val row = cell / anim.cols
