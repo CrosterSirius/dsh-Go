@@ -13,6 +13,7 @@ import '../state/connection_state.dart';
 import '../state/sessions_state.dart' show voiceAssistantSessionId;
 import '../ui/chat/voice/voice_bridge.dart';
 import '../voice_recipe/voice_assistant_tts.dart';
+import 'notification_speech.dart';
 
 /// 通知主动反应开关（默认开）。
 const notificationWatchEnabledPrefKey = 'notificationWatchEnabled';
@@ -97,7 +98,11 @@ class NotificationWatcher {
           if (pkg == 'com.tencent.mm') {
             await _offerReply(app, title, text);
           } else {
-            await VoiceAssistantTts.speakBlocking(title.isEmpty ? '$app：$text' : '$app，$title：$text');
+            // 短信正文常常很长，只念精简版；转发给助手的仍是完整原文。
+            final spoken = app == '短信'
+                ? smsSpeechText(title, text)
+                : (title.isEmpty ? '$app：$text' : '$app，$title：$text');
+            if (spoken.isNotEmpty) await VoiceAssistantTts.speakBlocking(spoken);
           }
         }
         // 2) 念完再交给语音助手判断，避免回合结束音把播报打断。
