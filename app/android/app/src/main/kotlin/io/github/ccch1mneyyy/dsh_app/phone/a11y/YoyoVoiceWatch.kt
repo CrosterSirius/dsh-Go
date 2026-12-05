@@ -53,6 +53,17 @@ internal class YoyoVoiceWatch {
             w.isActive && runCatching { w.root?.packageName }.getOrNull() == MAGICVOICE_PACKAGE
         }
         var hit = isYoyoVoice(event, summary)
+        // 双指识屏打开的是「YOYO 智能体」的普通 Activity（type=1，标题带 YOYO），
+        // 语音唤醒只有系统浮层、没有这个 Activity。有这个窗口就不是语音唤醒。
+        val yoyoUiOpen = windows.any { w ->
+            w.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                (w.title?.toString()?.contains("YOYO", ignoreCase = true) == true ||
+                    runCatching { w.root?.packageName }.getOrNull() == MAGICVOICE_PACKAGE)
+        }
+        if (hit && yoyoUiOpen) {
+            YoyoLog.write("S2", "magicvoice app window (YOYO 智能体) is open; not a voice wake")
+            hit = false
+        }
         // 文件扫描 / 双指识屏也跑在 magicvoice 里：只有「系统级、无标题、FrameLayout」
         // 的那个窗口才是 YOYO 语音浮层，别把它俩当成唤醒。
         val activeType = active?.type
