@@ -87,11 +87,13 @@ class NotificationWatcher {
           'com.tencent.mobileqq' => 'QQ',
           _ => '短信',
         };
-        // 1) 念出来：谁发的、说了什么（短）。
-        unawaited(VoiceAssistantTts.speakReply(title.isEmpty ? '$app：$text' : '$app，$title：$text'));
-        // 2) 微信消息：念完建议回一句，等老板说“发送”或给新内容，直接替他回。
-        if (pkg == 'com.tencent.mm') unawaited(_offerReply(title, text));
-        // 3) 交给语音助手判断，是否需要提醒或处理。
+        // 1) 微信消息：念完内容→念建议回复→提示音→听 5 秒，按老板的话回复。
+        if (pkg == 'com.tencent.mm') {
+          unawaited(_offerReply(app, title, text));
+        } else {
+          unawaited(VoiceAssistantTts.speakReply(title.isEmpty ? '$app：$text' : '$app，$title：$text'));
+        }
+        // 2) 交给语音助手判断，是否需要提醒或处理。
         unawaited(_forward(app, title, text));
       }
     } finally {
@@ -106,13 +108,16 @@ class NotificationWatcher {
   }
 
   /// 念出建议回复并听几秒：说“发送”就发；“改成/换成/回他 …”按新内容发；“算了/不发”就不发。
-  Future<void> _offerReply(String title, String text) async {
+  Future<void> _offerReply(String app, String title, String text) async {
     final contact = title.replaceAll(RegExp(r'\[[^\]]*\]$'), '').trim();
     if (contact.isEmpty) return;
     final suggestion = _suggestReply(text);
-    await VoiceAssistantTts.speakReply('要不回：$suggestion。');
-    // 念完用同一个“就绪”敲门声提示：接下来 5 秒说“发送”或“改成…”。
+    // 完整念出内容和建议，念完再放提示音，否则提示音会把内容盖掉。
+    await VoiceAssistantTts.speakBlocking(title.isEmpty ? '$app：$text' : '$app，$title：$text');
+    await VoiceAssistantTts.speakBlocking('要不回：$suggestion。');
     await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
+    // 提示音本身 1 秒多，等它放完再开麦，别把提示音录进去。
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
     final bridge = MethodChannelVoiceBridge();
     final spoken = StringBuffer();
     final done = Completer<void>();

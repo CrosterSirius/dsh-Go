@@ -69,6 +69,16 @@ class VoiceAssistantTts {
   /// 念一句助手回复；[raw] 是聊天里的 Markdown 原文。
   static Future<void> speakReply(String? raw) => _enqueue(raw ?? '');
 
+  /// 像 [speakReply] 一样念，但等它真的念完才返回（通知播报后面要接提示音）。
+  static Future<void> speakBlocking(String? raw) async {
+    final epoch = _epoch;
+    await _enqueue(raw ?? '');
+    while (epoch == _epoch && (_worker || _queue.isNotEmpty)) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+  }
+
   /// 收到指令时马上回一句，让老板知道听见了；每次换一个说法。
   static Future<void> speakAcknowledgment() async {
     const phrases = ['好嘞。', '收到。', '来了。', '就去。', '嗯，办着。', '好，稍等。', '行。', '好。'];
