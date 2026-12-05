@@ -172,7 +172,13 @@ class YoyoVadSession {
         final chunk = Float32List.fromList(_pending.sublist(0, 512));
         _pending.removeRange(0, 512);
         final ended = _detector!.feed(chunk);
-        if (_detector!.isDetected) _speechSeen = true;
+        if (_detector!.isDetected || _detector!.hasSegment || ended) {
+          // The no-speech timer only covers the silence before the first word.
+          // Once VAD sees speech, a long sentence must not be cut at 3.5 s just
+          // because the person has not paused yet.
+          if (!_speechSeen) _noSpeech?.cancel();
+          _speechSeen = true;
+        }
         if (ended && _detector!.hasSegment) {
           _noSpeech?.cancel();
           _finish(_speechSeen ? YoyoVadEnd.speechEnd : YoyoVadEnd.noSpeech);
