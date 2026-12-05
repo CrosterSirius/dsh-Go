@@ -8,7 +8,9 @@ import 'voice_recipe.dart';
 /// 内置规则批次。调用名沿用手机工具名；`close_app` 是本文件私有的内置动作，
 /// 学习配方永远不能使用它。
 VoiceRecipeMatch? matchBuiltinVoiceRecipe(String normalized) {
-  final text = normalizeVoiceText(normalized);
+  // 有人会先说一声“悠悠”再下指令，那两个字不是命令的一部分。
+  var text = normalizeVoiceText(normalized);
+  text = normalizeVoiceText(text.replaceFirst(RegExp(r'^(?:悠悠|小悠|YOYO|yoyo)[，,。！!、]?\s*'), ''));
   if (text.isEmpty) return null;
 
   VoiceRecipe? recipe;
