@@ -11,6 +11,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 
 /**
  * One real YOYO voice overlay sighting. [windowId] is the id of the window that is actually
@@ -51,7 +52,22 @@ internal class YoyoVoiceWatch {
         val active = windows.firstOrNull { w ->
             w.isActive && runCatching { w.root?.packageName }.getOrNull() == MAGICVOICE_PACKAGE
         }
-        val hit = isYoyoVoice(event, summary)
+        var hit = isYoyoVoice(event, summary)
+        // 文件扫描 / 双指识屏也跑在 magicvoice 里：只有「系统级、无标题、FrameLayout」
+        // 的那个窗口才是 YOYO 语音浮层，别把它俩当成唤醒。
+        val activeType = active?.type
+        val activeTitle = active?.title?.toString().orEmpty()
+        val activeRootCls = runCatching { active?.root?.className?.toString() }.getOrNull().orEmpty()
+        val looksLikeVoiceOverlay = activeType == AccessibilityWindowInfo.TYPE_SYSTEM &&
+            activeTitle.isEmpty() &&
+            (activeRootCls.isEmpty() || activeRootCls.endsWith("FrameLayout"))
+        if (hit && !looksLikeVoiceOverlay) {
+            YoyoLog.write(
+                "S2",
+                "magicvoice window is not the voice overlay: type=$activeType title=$activeTitle rootCls=$activeRootCls",
+            )
+            hit = false
+        }
 
         YoyoLog.write(
             "S1",
@@ -68,6 +84,7 @@ internal class YoyoVoiceWatch {
         val text = "${event.className} $summary".lowercase()
         // LensTouch / camera assistant shares the magicvoice package; never take it over.
         if (text.contains("lenstouch") || text.contains("lens touch") || text.contains("camera")) return false
+        if (text.contains("scanner") || text.contains("scan") || text.contains("vision") || text.contains("识屏") || text.contains("扫描")) return false
         // The YOYO voice overlay is a magicvoice system window and active. Focus is not required:
         // a re-opened YOYO can be reported while its parent window is still settling.
         return summary.contains("rootPkg=$MAGICVOICE_PACKAGE") && summary.contains("active=true")
