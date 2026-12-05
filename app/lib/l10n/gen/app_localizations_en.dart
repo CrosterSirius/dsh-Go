@@ -12414,33 +12414,57 @@ class L10nEn extends L10n {
   String get searchKwLinux => 'Linux,terminal,command line,virtual machine,gh,GitHub CLI,python,pip,proxy';
 
   @override
-  String get liveThinking => 'Thinking';
+  String get liveThinking => 'Let me think…';
 
   @override
-  String get liveWorking => 'Working';
+  String get liveWorking => 'On it';
 
   @override
-  String get liveJuggling => 'Subagents at work';
+  String get liveJuggling => 'Got helpers on it';
 
   @override
-  String get liveSweeping => 'Compacting the context';
+  String get liveSweeping => 'Tidying up';
 
   @override
   String liveRunsCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count chats running',
-      one: '1 chat running',
+      other: '$count running',
+      one: '1 running',
     );
     return '$_temp0';
   }
 
   @override
+  String get liveWaitingApproval => 'One step needs your OK';
+
+  @override
+  String get liveWaitingQuestion => 'I have a question';
+
+  @override
+  String get liveDone => 'That\'s a wrap';
+
+  @override
+  String get liveFailed => 'Tap to see what happened';
+
+  @override
+  String get liveListeningTitle => 'Yoyo';
+
+  @override
+  String get liveListeningText => 'Go ahead, I\'m listening';
+
+  @override
+  String get liveChipListening => 'Listening';
+
+  @override
+  String get livePublicListening => 'Yoyo is listening';
+
+  @override
   String get liveChipThinking => 'Thinking';
 
   @override
-  String get liveChipWorking => 'Working';
+  String get liveChipWorking => 'Busy';
 
   @override
   String get liveChipJuggling => 'Helpers';
@@ -12449,28 +12473,28 @@ class L10nEn extends L10n {
   String get liveChipSweeping => 'Tidying';
 
   @override
-  String get liveChipApproval => 'Approve';
+  String get liveChipApproval => 'Your OK';
 
   @override
-  String get liveChipQuestion => 'Reply';
+  String get liveChipQuestion => 'Your answer';
 
   @override
   String get liveChipDone => 'Done';
 
   @override
-  String get liveChipFailed => 'Failed';
+  String get liveChipFailed => 'No luck';
 
   @override
-  String get livePublicRunning => 'DSH is working';
+  String get livePublicRunning => 'Yoyo is busy';
 
   @override
-  String get livePublicWaiting => 'DSH is waiting for you';
+  String get livePublicWaiting => 'Yoyo is waiting';
 
   @override
-  String get livePublicDone => 'DSH is done';
+  String get livePublicDone => 'Yoyo\'s done';
 
   @override
-  String get livePublicFailed => 'DSH ran into an error';
+  String get livePublicFailed => 'Yoyo couldn\'t finish';
 
   @override
   String get liveSettingsTitle => 'Live activity';
@@ -12480,7 +12504,7 @@ class L10nEn extends L10n {
 
   @override
   String get liveSettingsSubtitle =>
-      'While DSH works, waits on you or controls the phone: in the status bar chip and on the lock screen, and in the island on phones that have one';
+      'While Yoyo works, waits on you or controls the phone: in the status bar chip and on the lock screen, and in the island on phones that have one';
 
   @override
   String get liveSettingsFooter =>
@@ -12504,7 +12528,7 @@ class L10nEn extends L10n {
 
   @override
   String get liveIosSubtitle =>
-      'While DSH works or waits on you: your pet, progress and time in the Dynamic Island and on the lock screen';
+      'While Yoyo works or waits on you: your pet, progress and time in the Dynamic Island and on the lock screen';
 
   @override
   String get liveIosFooter =>

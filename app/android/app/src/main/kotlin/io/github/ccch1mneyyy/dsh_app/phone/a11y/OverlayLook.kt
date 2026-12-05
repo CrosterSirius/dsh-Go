@@ -11,6 +11,7 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -28,9 +29,10 @@ import kotlin.math.roundToInt
 
 /**
  * The control's colours: the app's 雾蓝 (mist) neutrals, accent and brick-rose danger
- * (app/lib/ui/theme/palette.dart, surfaces.dart). Every surface is solid — the chrome glass's
- * no-blur fill, made opaque — with the glass's hairline, top rim and cool-ink shadow, so it reads
- * the same over any page and its text keeps its contrast (ink ≥ 13 : 1, faint ≥ 4.6 : 1).
+ * (app/lib/ui/theme/palette.dart, surfaces.dart). The island is a dark glass: a translucent
+ * gradient (≈90 % centre, a little clearer at the rounded edges), a centre scrim for contrast,
+ * a top-left accent glow, a hairline and a top rim. Text still keeps its contrast (ink ≥ 13 : 1,
+ * faint ≥ 4.6 : 1) because the centre stays dark.
  */
 internal class OverlayPalette(
     val surfaceTop: Int, val surfaceBottom: Int, val hairline: Int, val rim: Int, val shadow: Int,
@@ -54,8 +56,9 @@ internal class OverlayPalette(
             val accent = EdgeBeamPalette.fromHsl(h, s.coerceIn(0.45f, 0.8f), 0.76f)
             val ground = 0xFF17181D.toInt()
             return OverlayPalette(
-                surfaceTop = 0xFF212228.toInt(), surfaceBottom = 0xFF131418.toInt(),
-                hairline = 0x17FFFFFF, rim = 0x2EFFFFFF, shadow = 0xFF000000.toInt(),
+                // 玻璃感：中心约 90%、边缘随圆角透一点背景；SurfacePainter 再加中心暗心、左上光晕和顶缘高光。
+                surfaceTop = 0xE6212228.toInt(), surfaceBottom = 0xEB131418.toInt(),
+                hairline = 0x24FFFFFF, rim = 0x45FFFFFF, shadow = 0xFF000000.toInt(),
                 ink = 0xFFF4F5F8.toInt(), muted = 0xBDFFFFFF.toInt(), faint = 0x8FFFFFFF.toInt(),
                 accent = accent, accentSoft = blend(ground, accent, 0.24f), onAccentSoft = accent, onAccent = 0xFF121318.toInt(),
                 tonal = 0x1CFFFFFF, field = 0x14FFFFFF, ripple = 0x2EFFFFFF, outline = 0x33FFFFFF,
@@ -393,6 +396,8 @@ internal class SurfacePainter(private val context: Context) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val hairline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val scrim = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
     private val shift = Matrix()
     private var shadedTop = Float.NaN
@@ -417,6 +422,23 @@ internal class SurfacePainter(private val context: Context) {
             shadedTop = top
         }
         canvas.drawRoundRect(rect, radius, radius, fill)
+        // 中心实、边缘透：中心压一层暗心，左上给一团强调色光晕，裁剪在圆角里。
+        val clip = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clip)
+        scrim.shader = RadialGradient(
+            rect.centerX(), rect.centerY(), maxOf(rect.width(), rect.height()) * 0.62f,
+            intArrayOf(0x1A000000, 0x00000000), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(rect, scrim)
+        glow.shader = RadialGradient(
+            rect.left + rect.width() * 0.18f, rect.top + rect.height() * 0.06f,
+            maxOf(rect.width(), rect.height()) * 0.7f,
+            intArrayOf((c.accent and 0x00FFFFFF) or (0x24 shl 24), 0x00000000),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(rect, glow)
+        canvas.restore()
         val hair = context.dpf(1f)
         r.set(rect)
         r.inset(hair / 2, hair / 2)

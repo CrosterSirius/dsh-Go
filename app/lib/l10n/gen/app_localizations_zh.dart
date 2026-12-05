@@ -11727,27 +11727,51 @@ class L10nZh extends L10n {
   String get searchKwLinux => 'Linux,终端,命令行,虚拟机,gh,GitHub CLI,python,pip,代理';
 
   @override
-  String get liveThinking => '正在思考';
+  String get liveThinking => '先想一下…';
 
   @override
-  String get liveWorking => '正在干活';
+  String get liveWorking => '手上忙着呢';
 
   @override
-  String get liveJuggling => '子代理在帮忙';
+  String get liveJuggling => '叫了几个帮手';
 
   @override
-  String get liveSweeping => '正在整理上下文';
+  String get liveSweeping => '整理下记忆';
 
   @override
   String liveRunsCount(int count) {
-    return '$count 个对话在跑';
+    return '$count 个在跑';
   }
+
+  @override
+  String get liveWaitingApproval => '有一步要你同意';
+
+  @override
+  String get liveWaitingQuestion => '有个问题想问你';
+
+  @override
+  String get liveDone => '这轮收工';
+
+  @override
+  String get liveFailed => '点开看看怎么回事';
+
+  @override
+  String get liveListeningTitle => '悠悠';
+
+  @override
+  String get liveListeningText => '你说，我听着';
+
+  @override
+  String get liveChipListening => '在听';
+
+  @override
+  String get livePublicListening => '悠悠在听你说话';
 
   @override
   String get liveChipThinking => '思考中';
 
   @override
-  String get liveChipWorking => '干活中';
+  String get liveChipWorking => '在忙';
 
   @override
   String get liveChipJuggling => '协作中';
@@ -11756,28 +11780,28 @@ class L10nZh extends L10n {
   String get liveChipSweeping => '整理中';
 
   @override
-  String get liveChipApproval => '待确认';
+  String get liveChipApproval => '等你点头';
 
   @override
-  String get liveChipQuestion => '待回答';
+  String get liveChipQuestion => '等你一句';
 
   @override
-  String get liveChipDone => '完成';
+  String get liveChipDone => '搞定啦';
 
   @override
-  String get liveChipFailed => '出错';
+  String get liveChipFailed => '没办成';
 
   @override
-  String get livePublicRunning => 'DSH 正在干活';
+  String get livePublicRunning => '悠悠在忙';
 
   @override
-  String get livePublicWaiting => 'DSH 在等你处理';
+  String get livePublicWaiting => '悠悠在等你';
 
   @override
-  String get livePublicDone => 'DSH 做完了';
+  String get livePublicDone => '悠悠搞定啦';
 
   @override
-  String get livePublicFailed => 'DSH 出错了';
+  String get livePublicFailed => '悠悠没办成';
 
   @override
   String get liveSettingsTitle => '实时活动';

@@ -21786,6 +21786,54 @@ abstract class L10n {
   /// **'Linux,终端,命令行,虚拟机,gh,GitHub CLI,python,pip,代理'**
   String get searchKwLinux;
 
+  /// No description provided for @liveWaitingApproval.
+  ///
+  /// In zh, this message translates to:
+  /// **'有一步要你同意'**
+  String get liveWaitingApproval;
+
+  /// No description provided for @liveWaitingQuestion.
+  ///
+  /// In zh, this message translates to:
+  /// **'有个问题想问你'**
+  String get liveWaitingQuestion;
+
+  /// No description provided for @liveDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'这轮收工'**
+  String get liveDone;
+
+  /// No description provided for @liveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'点开看看怎么回事'**
+  String get liveFailed;
+
+  /// No description provided for @liveListeningTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'悠悠'**
+  String get liveListeningTitle;
+
+  /// No description provided for @liveListeningText.
+  ///
+  /// In zh, this message translates to:
+  /// **'你说，我听着'**
+  String get liveListeningText;
+
+  /// No description provided for @liveChipListening.
+  ///
+  /// In zh, this message translates to:
+  /// **'在听'**
+  String get liveChipListening;
+
+  /// No description provided for @livePublicListening.
+  ///
+  /// In zh, this message translates to:
+  /// **'悠悠在听你说话'**
+  String get livePublicListening;
+
   /// No description provided for @liveThinking.
   ///
   /// In zh, this message translates to:
