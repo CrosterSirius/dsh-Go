@@ -16,7 +16,7 @@ import '../state/streaming_asr_model_state.dart';
 import '../state/voice_model_state.dart' show voiceModelPlatformProvider;
 import '../state/voice_settings.dart';
 import '../state/connection_state.dart';
-import '../state/sessions_state.dart' show currentSessionProvider, voiceAssistantSessionId;
+
 import '../ui/chat/voice/voice_bridge.dart';
 import '../voice/streaming_pcm.dart';
 import '../voice/wav_pcm.dart';
@@ -343,8 +343,7 @@ class YoyoVoiceService {
       if (run == _run) _panel('无法发送', detail: '还没有连上主机。', phase: 'error');
       return;
     }
-    // 语音产生的回合都落在「语音助手」会话里：人不在它里面时先切过去。
-    _showVoiceAssistantSession();
+    // 语音产生的回合仍落在「语音助手」会话里，但不切走老板当前看的会话。
     _panel('已发送', detail: '“${_short(original, 60)}”\n等待会话回复学习配方…', phase: 'sent');
     // 纯问答不该先来一句“收到”：先等 0.9 秒，若助手已经开始念答案，
     // 说明它在回答；只有迟迟没有开口（多半在执行操作）才补一句应答。
@@ -394,12 +393,6 @@ class YoyoVoiceService {
       return;
     }
     _panel('已发送', detail: result.error ?? (result.foundBlock ? '配方无效，没有学习。' : '回复里没有可学习的 dsh-recipe。'), phase: 'sent');
-  }
-
-  /// 把当前会话切到「语音助手」的固定会话；已经在那里时不再重复 select。
-  void _showVoiceAssistantSession() {
-    if (_ref.read(currentSessionProvider) == voiceAssistantSessionId) return;
-    _ref.read(currentSessionProvider.notifier).select(voiceAssistantSessionId);
   }
 
   Future<String> _transcribe(Uint8List wav) async {
