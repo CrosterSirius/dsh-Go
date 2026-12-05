@@ -61,7 +61,13 @@ class PcmStream(
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(if (call) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+                        .setUsage(
+                            when {
+                                call -> AudioAttributes.USAGE_VOICE_COMMUNICATION
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> AudioAttributes.USAGE_ASSISTANT
+                                else -> AudioAttributes.USAGE_MEDIA
+                            },
+                        )
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )
