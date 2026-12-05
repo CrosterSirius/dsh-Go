@@ -112,6 +112,19 @@ LiveActivity? liveActivityOf({
   final l10n = appL10n;
   final roots = {for (final r in runs) PetTarget(r.host, r.root)};
   final running = roots.isNotEmpty;
+  // 常驻：没有任务时也留一个「在线」胶囊（老板要悠悠常驻在胶囊上）。
+  if (!running && pending.isEmpty && pet.state == PetStateName.idle) {
+    final zh = appL10n.localeName.startsWith('zh');
+    return LiveActivity(
+      kind: LiveKind.running,
+      title: '',
+      text: zh ? '在线' : 'Online',
+      chip: zh ? '在线' : 'Online',
+      publicText: zh ? '悠悠在线' : 'DSH online',
+      mood: pet.state,
+      since: null,
+    );
+  }
   final target = pet.target ?? (running ? roots.first : null);
   if (target == null) return null;
 
@@ -177,9 +190,9 @@ LiveActivity? liveActivityOf({
         l10n.livePublicWaiting,
         eventId: request?.key,
       );
-    case PetStateName.attention when !pet.foreground && showDone:
+    case PetStateName.attention when showDone:
       return make(LiveKind.done, l10n.statePetDone, l10n.liveChipDone, l10n.livePublicDone);
-    case PetStateName.error when !pet.foreground && showFailed:
+    case PetStateName.error when showFailed:
       return make(LiveKind.failed, l10n.statePetFailed, l10n.liveChipFailed, l10n.livePublicFailed);
     case PetStateName.thinking || PetStateName.working || PetStateName.juggling || PetStateName.sweeping:
       return runningAs(pet.state);
