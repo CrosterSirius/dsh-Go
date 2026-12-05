@@ -278,12 +278,14 @@ object LiveActivity {
         if (!content.ending) handler.postDelayed(repost, REFRESH_MS)
     }
 
-    private val endNow = Runnable {
-        val ctx = app ?: return@Runnable
-        handler.removeCallbacks(endNow)
-        if (posted) nm(ctx).cancel(ID)
-        posted = false
-        shown = null
+    private val endNow: Runnable = object : Runnable {
+        override fun run() {
+            val ctx = app ?: return
+            handler.removeCallbacks(this)
+            if (posted) nm(ctx).cancel(ID)
+            posted = false
+            shown = null
+        }
     }
 
     private fun phoneContent(ctx: Context): LiveContent? {
