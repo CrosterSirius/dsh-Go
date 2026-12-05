@@ -346,11 +346,16 @@ class YoyoVoiceService {
     // 语音产生的回合都落在「语音助手」会话里：人不在它里面时先切过去。
     _showVoiceAssistantSession();
     _panel('已发送', detail: '“${_short(original, 60)}”\n等待会话回复学习配方…', phase: 'sent');
-    unawaited(VoiceAssistantTts.speakAcknowledgment());
+    // 纯问答不该先来一句“收到”：先等 0.9 秒，若助手已经开始念答案，
+    // 说明它在回答；只有迟迟没有开口（多半在执行操作）才补一句应答。
+    var streamedSpeech = false;
+    Timer? ackTimer;
+    ackTimer = Timer(const Duration(milliseconds: 900), () {
+      if (!streamedSpeech) unawaited(VoiceAssistantTts.speakAcknowledgment());
+    });
     final cancel = Completer<void>();
     _learnCancel = cancel;
     VoiceRecipeLearnResult result;
-    var streamedSpeech = false;
     VoiceAssistantTts.beginStream();
     try {
       result = await _learner.request(
@@ -359,6 +364,7 @@ class YoyoVoiceService {
         cancel: cancel,
         onSentence: (sentence) {
           streamedSpeech = true;
+          ackTimer?.cancel();
           unawaited(VoiceAssistantTts.speakSentence(sentence));
         },
       );
@@ -367,6 +373,7 @@ class YoyoVoiceService {
       _panel('已发送', detail: '等回复失败：${_short(_describe(error), 120)}', phase: 'sent');
       return;
     } finally {
+      ackTimer?.cancel();
       if (identical(_learnCancel, cancel)) _learnCancel = null;
     }
     if (run != _run) return;
