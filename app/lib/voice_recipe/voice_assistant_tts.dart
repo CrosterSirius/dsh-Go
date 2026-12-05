@@ -1,11 +1,17 @@
-// 「语音助手」回复的朗读：用手机系统 TTS 念出助手刚说的话。
+// 「语音助手」的朗读：云端神经音色（Edge TTS，经服务器代理），失败时退回手机系统 TTS。
 //
 // 语音场景要像真人说话，不能照着屏幕念长文：只取第一段、前两三句，最多约
-// 200 字；Markdown、代码块、链接、列表一律去掉。音色由系统默认 TTS 引擎决定
-// （设置 → 无障碍/语言 → 文字转语音，可装小艺/讯飞等语音包）。
+// 200 字；Markdown、代码块、链接、列表一律去掉。
+//
+// 云端音色：服务器上的 dsh-tts 服务（Edge 神经语音）合成 mp3，
+// 手机按句下载后交给 companion 的音频播放器（CompanionVoice.play）排队播放。
+// 断网/服务异常时自动退回系统 TTS，不会变成哑巴。
 
 import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
 
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../companion/companion_voice.dart';
@@ -13,37 +19,54 @@ import '../companion/companion_voice.dart';
 /// 是否朗读语音助手的回复（默认开）。
 const voiceAssistantTtsPrefKey = 'voiceAssistantTtsEnabled';
 
+/// 云端音色（服务器 dsh-tts 的 voice 参数）：晓晓最自然。
+const voiceAssistantTtsVoicePrefKey = 'voiceAssistantTtsVoice';
+
+const _ttsEndpoint = 'https://wb.chengyousmart.com/tts';
+
 class VoiceAssistantTts {
   VoiceAssistantTts._();
 
   static final CompanionVoice _voice = CompanionVoice();
-  static bool _ready = false;
-  static int _lastAck = -1;
+  static final Queue<String> _queue = Queue<String>();
+  static StreamSubscription<CompanionVoiceEvent>? _events;
+  static Completer<void>? _done;
+  static String? _currentId;
+  static bool _worker = false;
+  static bool _systemReady = false;
   static bool _streamStarted = false;
+  static int _lastAck = -1;
+  static int _epoch = 0;
 
-  /// 流式朗读：每一句念之前调用，第一句打断旧的，后面排队接着念。
-  static Future<void> speakSentence(String sentence) async {
-    final text = speechTextForReply(sentence);
-    if (text.isEmpty) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!(prefs.getBool(voiceAssistantTtsPrefKey) ?? true)) return;
-    } on Object {}
-    if (!_ready) {
-      _ready = await _voice.ready();
-      if (!_ready) return;
-    }
-    final first = !_streamStarted;
-    _streamStarted = true;
-    await _voice.speak('va-${DateTime.now().microsecondsSinceEpoch}', text, flush: first);
+  static void _ensureEvents() {
+    _events ??= _voice.events.listen((event) {
+      if (event.id != _currentId) return;
+      if (event.type == CompanionVoiceEventType.done ||
+          event.type == CompanionVoiceEventType.stopped ||
+          event.type == CompanionVoiceEventType.error) {
+        _done?.complete();
+      }
+    });
   }
 
-  /// 新一轮开始：下一句重新打断。
-  static void beginStream() => _streamStarted = false;
+  /// 新一轮开始：清掉上一轮没念完的句子并中断播放。
+  static void beginStream() {
+    _epoch++;
+    _queue.clear();
+    _streamStarted = false;
+    _currentId = null;
+    _done?.complete();
+    unawaited(_voice.stop());
+  }
+
+  /// 流式朗读：每一句念之前调用。
+  static Future<void> speakSentence(String sentence) => _enqueue(sentence);
+
+  /// 念一句助手回复；[raw] 是聊天里的 Markdown 原文。
+  static Future<void> speakReply(String? raw) => _enqueue(raw ?? '');
 
   /// 收到指令时马上回一句，让老板知道听见了；每次换一个说法。
   static Future<void> speakAcknowledgment() async {
-    // 执行指令的应答要短：两三个字，别念一串。
     const phrases = ['好嘞。', '收到。', '来了。', '就去。', '嗯，办着。', '好，稍等。', '行。', '好。'];
     var index = _lastAck;
     while (phrases.length > 1 && index == _lastAck) {
@@ -53,9 +76,16 @@ class VoiceAssistantTts {
     await speakReply(phrases[index]);
   }
 
-  /// 念一句助手回复；[raw] 是聊天里的 Markdown 原文。
-  static Future<void> speakReply(String? raw) async {
-    final text = speechTextForReply(raw ?? '');
+  static Future<void> stop() {
+    _epoch++;
+    _queue.clear();
+    _currentId = null;
+    _done?.complete();
+    return _voice.stop();
+  }
+
+  static Future<void> _enqueue(String raw) async {
+    final text = speechTextForReply(raw);
     if (text.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -63,14 +93,79 @@ class VoiceAssistantTts {
     } on Object {
       // 读不到偏好就按默认（开）处理。
     }
-    if (!_ready) {
-      _ready = await _voice.ready();
-      if (!_ready) return;
-    }
-    await _voice.speak('va-${DateTime.now().millisecondsSinceEpoch}', text, flush: true);
+    _queue.add(text);
+    unawaited(_pump(_epoch));
   }
 
-  static Future<void> stop() => _voice.stop();
+  static Future<void> _pump(int epoch) async {
+    if (_worker) return;
+    _worker = true;
+    try {
+      while (_queue.isNotEmpty && epoch == _epoch) {
+        final text = _queue.removeFirst();
+        final path = await _cloudAudio(text);
+        if (epoch != _epoch || _queue.isNotEmpty && epoch != _epoch) return;
+        if (path != null) {
+          await _play(path);
+        } else {
+          await _systemSpeak(text);
+        }
+      }
+    } finally {
+      _worker = false;
+    }
+  }
+
+  /// 下载云端合成的 mp3；失败返回 null（调用方退回系统 TTS）。
+  static Future<String?> _cloudAudio(String text) async {
+    try {
+      final voice = await _voiceName();
+      final uri = Uri.parse(
+        '$_ttsEndpoint?voice=${Uri.encodeQueryComponent(voice)}&text=${Uri.encodeQueryComponent(text)}',
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
+      final file = File('${Directory.systemTemp.path}/dsh-tts-${DateTime.now().microsecondsSinceEpoch}.mp3');
+      await file.writeAsBytes(response.bodyBytes, flush: true);
+      return file.path;
+    } on Object {
+      return null;
+    }
+  }
+
+  static Future<String> _voiceName() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(voiceAssistantTtsVoicePrefKey) ?? 'xiaoxiao';
+    } on Object {
+      return 'xiaoxiao';
+    }
+  }
+
+  static Future<void> _play(String path) async {
+    _ensureEvents();
+    final id = 'va-${DateTime.now().microsecondsSinceEpoch}';
+    _currentId = id;
+    final done = Completer<void>();
+    _done = done;
+    final started = await _voice.play(id, path);
+    if (!started) {
+      unawaited(File(path).delete().catchError((_) => File(path)));
+      return;
+    }
+    await done.future.timeout(const Duration(seconds: 60), onTimeout: () {});
+    unawaited(File(path).delete().catchError((_) => File(path)));
+  }
+
+  static Future<void> _systemSpeak(String text) async {
+    if (!_systemReady) {
+      _systemReady = await _voice.ready();
+      if (!_systemReady) return;
+    }
+    final first = !_streamStarted;
+    _streamStarted = true;
+    await _voice.speak('va-${DateTime.now().microsecondsSinceEpoch}', text, flush: first);
+  }
 }
 
 /// 把助手回复原文变成适合朗读的一两句话；没有可念的内容时返回空串。
