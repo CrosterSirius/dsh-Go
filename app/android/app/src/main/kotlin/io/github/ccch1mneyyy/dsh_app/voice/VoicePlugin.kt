@@ -122,6 +122,8 @@ class VoicePlugin :
                 ))
             }
             "requestPermission" -> requestPermission(result)
+            // 有没有接耳机（有线/USB/蓝牙）：没耳机时通知不扩音播报。
+            "headphones" -> result.success(headphonesConnected())
             // 短提示音：通知建议回复念完后，用同一个“就绪”敲门声提示可以说话了。
             "cue" -> {
                 val sound = cueSound ?: VoiceReadySound(appContext).also { cueSound = it }
@@ -364,6 +366,23 @@ class VoicePlugin :
             else result.success(recorded.getOrNull())
         }
     }
+
+    /** 输出设备里有耳机才算；外放、听筒都不算。 */
+    private fun headphonesConnected(): Boolean = runCatching {
+        val audio = appContext.getSystemService(android.media.AudioManager::class.java) ?: return false
+        audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { device ->
+            when (device.type) {
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER -> true
+                else -> false
+            }
+        }
+    }.getOrDefault(false)
 
     private fun releaseAll() {
         generation++

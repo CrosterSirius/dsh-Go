@@ -87,17 +87,29 @@ class NotificationWatcher {
           'com.tencent.mobileqq' => 'QQ',
           _ => '短信',
         };
+        // 没接耳机不扩音播报：只记录和转发，不出声。
+        final loud = await _headphonesConnected();
         // 1) 微信消息：念完内容→念建议回复→提示音→听 5 秒，按老板的话回复。
-        if (pkg == 'com.tencent.mm') {
-          unawaited(_offerReply(app, title, text));
-        } else {
-          unawaited(VoiceAssistantTts.speakReply(title.isEmpty ? '$app：$text' : '$app，$title：$text'));
+        if (loud) {
+          if (pkg == 'com.tencent.mm') {
+            unawaited(_offerReply(app, title, text));
+          } else {
+            unawaited(VoiceAssistantTts.speakReply(title.isEmpty ? '$app：$text' : '$app，$title：$text'));
+          }
         }
         // 2) 交给语音助手判断，是否需要提醒或处理。
         unawaited(_forward(app, title, text));
       }
     } finally {
       _ticking = false;
+    }
+  }
+
+  Future<bool> _headphonesConnected() async {
+    try {
+      return await const MethodChannel('dsh/voice').invokeMethod<bool>('headphones') ?? false;
+    } on Object {
+      return false;
     }
   }
 
