@@ -55,6 +55,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private var hideRunnable: Runnable? = null
     private var wallCapRunnable: Runnable? = null
     private var audioCheckRunnable: Runnable? = null
+    private var readyCueRunnable: Runnable? = null
 
     fun showFromHit() {
         if (root != null) {
@@ -208,8 +209,9 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         // The PCM frames are now flowing; Dart's Silero VAD decides when speech ends.
         YoyoVoiceChannel.started(session)
         // The panel appearing is silent otherwise, and YOYO's exit time is not fixed:
-        // this is what tells the person "DSH is listening, speak now".
-        readySound.play()
+        // this is what tells the person "DSH is listening, speak now". Headphones need a
+        // moment before their audio path is ready, so the cue waits a couple of seconds.
+        scheduleReadyCue(session)
         scheduleRecordingWatchdogs(rec)
     }
 
@@ -239,6 +241,27 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             setStatus("麦克风没有声音", "可能被 YOYO 或通话占用，稍后再试。", "error")
             YoyoVoiceChannel.finished(at, "no-audio")
         }.also { main.postDelayed(it, 2_500L) }
+    }
+
+    /**
+     * Wait a few seconds before the cue: a Bluetooth/headphone audio path wakes on the
+     * first sound and would otherwise clip the start of a 0.3 s knock. If the turn has
+     * already moved on (the person spoke, the panel went away), the cue is skipped.
+     */
+    private fun scheduleReadyCue(at: Int) {
+        cancelReadyCue()
+        val runnable = Runnable {
+            readyCueRunnable = null
+            if (at != session || terminal || root == null) return@Runnable
+            readySound.play()
+        }
+        readyCueRunnable = runnable
+        main.postDelayed(runnable, READY_CUE_DELAY_MS)
+    }
+
+    private fun cancelReadyCue() {
+        readyCueRunnable?.let { main.removeCallbacks(it) }
+        readyCueRunnable = null
     }
 
     private fun cancelRecordingTimers() {
@@ -351,6 +374,9 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         }
         if (phase == "error") status?.setTextColor(Color.parseColor("#FF9B9B")) else status?.setTextColor(Color.WHITE)
         terminal = phase in TERMINAL_PHASES
+        // The ready cue belongs to the listening moment only; once speech was taken or the
+        // turn ended, a late knock would be confusing.
+        if (phase != "listening") cancelReadyCue()
         when {
             terminal -> {
                 // An error can arrive while the recorder is still open (Dart says "没有听到
@@ -407,6 +433,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private fun hide(cancelSession: Boolean) {
         if (cancelSession && session > 0) YoyoVoiceChannel.cancel(session)
         cancelPanelTimers()
+        cancelReadyCue()
         stopRecording()
         val panel = root
         val manager = wm
@@ -467,5 +494,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     companion object {
         private var nextSession = 0
         private val TERMINAL_PHASES = setOf("done", "error", "stopped", "learned", "fallback")
+
+        /** A few seconds for the headphone audio path to settle before the cue plays. */
+        private const val READY_CUE_DELAY_MS = 2_500L
     }
 }
