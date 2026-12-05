@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -225,7 +224,6 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
                 override fun onError(reason: String) = send("error", playing.also { playing = null })
             },
-            assistant = true,
         ).also { player = it }
         // The one before ends here; nothing more comes from it.
         playing?.let { send("stopped", it) }
@@ -259,16 +257,9 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     companion object {
         private const val CHANNEL = "dsh/companion_voice"
 
-        /**
-         * Assistant speech, so the system's assistant volume (MagicOS's "YOYO 智能体")
-         * controls it instead of the music stream. Older Androids have no assistant
-         * usage and keep the media stream.
-         */
+        /** The same as an external voice's sentences (ClipPlayer): speech on the media volume. */
         private val SPEECH: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) AudioAttributes.USAGE_ASSISTANT
-                else AudioAttributes.USAGE_MEDIA,
-            )
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
     }

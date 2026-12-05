@@ -1,13 +1,12 @@
 // The soft cue that says "DSH is listening now". YOYO's exit and the panel's arrival
 // are not on a fixed clock, so without a sound the person has to watch the screen.
-// Assistant volume (MagicOS's "YOYO 智能体"), the same stream as her voice; SoundPool
-// does not take audio focus, so it never stops the music or the call already playing.
+// Media volume (not the ringer) so silent mode does not hide it; SoundPool does not
+// take audio focus, so it never stops the music or the call already playing.
 package io.github.ccch1mneyyy.dsh_app.voice
 
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
-import android.os.Build
 import android.os.SystemClock
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog
@@ -22,10 +21,7 @@ internal class VoiceReadySound(context: Context) {
 
     init {
         val attributes = AudioAttributes.Builder()
-            .setUsage(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) AudioAttributes.USAGE_ASSISTANT
-                else AudioAttributes.USAGE_MEDIA,
-            )
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         pool = SoundPool.Builder()

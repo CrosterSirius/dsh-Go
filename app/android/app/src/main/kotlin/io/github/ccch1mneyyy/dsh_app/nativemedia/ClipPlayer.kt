@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.os.Build
 import java.io.File
 import java.io.FileInputStream
 
@@ -16,11 +15,7 @@ import java.io.FileInputStream
  *
  * Audio focus: transient, others duck; losing it ends the clip ([Listener.onStopped] "interrupted").
  */
-class ClipPlayer(
-    context: Context,
-    private val listener: Listener,
-    assistant: Boolean = false,
-) {
+class ClipPlayer(context: Context, private val listener: Listener) {
     interface Listener {
         /** Sound started (prepared and playing). */
         fun onStarted()
@@ -41,15 +36,6 @@ class ClipPlayer(
     private var prepared = false
     private var startWhenPrepared = true
 
-    /** Assistant speech goes to the system's assistant volume; other clips stay on media. */
-    private val attributes: AudioAttributes = AudioAttributes.Builder()
-        .setUsage(
-            if (assistant && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) AudioAttributes.USAGE_ASSISTANT
-            else AudioAttributes.USAGE_MEDIA,
-        )
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
-
     /** Preparing, playing or paused. */
     val active get() = player != null
     var playing = false
@@ -62,7 +48,7 @@ class ClipPlayer(
         val p = MediaPlayer()
         player = p
         return try {
-            p.setAudioAttributes(attributes)
+            p.setAudioAttributes(ATTRIBUTES)
             p.setOnPreparedListener {
                 if (gen != generation) return@setOnPreparedListener
                 prepared = true
@@ -144,7 +130,7 @@ class ClipPlayer(
         // and its generation to this clip, rather than rebinding an old event to a new one.
         val gen = generation
         val request = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(attributes)
+            .setAudioAttributes(ATTRIBUTES)
             .setOnAudioFocusChangeListener { change ->
                 if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                     if (player != null) finish(gen) { listener.onStopped("interrupted") }
@@ -161,4 +147,10 @@ class ClipPlayer(
         runCatching { audio?.abandonAudioFocusRequest(request) }
     }
 
+    private companion object {
+        val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
 }
