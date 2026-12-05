@@ -275,6 +275,15 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
+        <!-- 悠悠读系统通知全文（标题+正文），写入 files/dsh-notifications.jsonl。 -->
+        <service android:name=".phone.DshNotificationLog"
+            android:exported="true"
+            android:label="${appLabel}"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- The explicit companion switch enables this component. No separate process or FGS. -->
         <service android:name=".companion.NoticeListener"
             android:enabled="false"
