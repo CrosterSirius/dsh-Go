@@ -15,9 +15,12 @@ import io.github.ccch1mneyyy.dsh_app.voice.AssistantVolume
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -28,6 +31,8 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.ccch1mneyyy.dsh_app.voice.VoiceReadySound
@@ -72,69 +77,74 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             return
         }
 
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setGravity(Gravity.CENTER_VERTICAL)
-        }
-        val whale = TextView(context).apply {
-            text = "◉"
-            textSize = 16f
-            setTextColor(Color.parseColor("#7EE0D0"))
-            setPadding(0, 0, dp(6), 0)
+        // 玻璃珠头像：小鲸鱼 + 雾蓝渐变 + 细高光边，和设计稿的胶囊头像一套语言。
+        val avatar = ImageView(context).apply {
+            setImageBitmap(beadBitmap(context))
+            scaleType = ImageView.ScaleType.FIT_CENTER
         }
         val title = TextView(context).apply {
             text = "悠悠"
             setTextColor(Color.WHITE)
-            textSize = 14f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
         }
         val close = TextView(context).apply {
             text = "停止"
             textSize = 12f
-            setTextColor(Color.parseColor("#B8C4D0"))
-            setPadding(dp(12), dp(4), dp(4), dp(4))
+            setTextColor(Color.parseColor("#DCE8FF"))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setCornerRadius(dp(14).toFloat())
+                setColor(0x1FFFFFFF)
+                setStroke(dp(1), 0x33FFFFFF)
+            }
             setOnClickListener { onStopPressed() }
         }
-        header.addView(whale)
-        header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(close)
-
         val statusView = TextView(context).apply {
             text = "正在听…"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 15f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(6), 0, 0)
         }
         val detailView = TextView(context).apply {
             text = "说完停一下，最多 15 秒。"
-            setTextColor(Color.parseColor("#B8C4D0"))
+            setTextColor(Color.parseColor("#B9C6DA"))
             textSize = 11f
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(3), 0, 0)
+            setPadding(0, dp(2), 0, 0)
+        }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setGravity(Gravity.CENTER_VERTICAL)
+            addView(avatar, LinearLayout.LayoutParams(dp(34), dp(34)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(statusView)
+                addView(detailView)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
+            addView(close)
         }
         val levelBar = LevelBar(context)
 
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(12))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             background = GradientDrawable().apply {
-                setCornerRadius(dp(18).toFloat())
+                setCornerRadius(dp(24).toFloat())
                 setGradientType(GradientDrawable.LINEAR_GRADIENT)
                 setOrientation(GradientDrawable.Orientation.TOP_BOTTOM)
-                // 和实时活动同一套玻璃：上亮下暗、约 90% 不透明，细边收口。
-                setColors(intArrayOf(0xE62A2F3B.toInt(), 0xEB14171E.toInt()))
-                setStroke(dp(1), 0x2EFFFFFF)
+                // 上亮下暗的整块玻璃：中心实、边缘透，靠细边和高光收口。
+                setColors(intArrayOf(0xF0393F4E.toInt(), 0xF0202530.toInt(), 0xEB14171E.toInt()))
+                setStroke(dp(1), 0x40FFFFFF)
             }
-            addView(header)
-            addView(statusView)
-            addView(detailView)
+            addView(row)
             addView(levelBar, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(6),
-            ).apply { topMargin = dp(8) })
+                dp(4),
+            ).apply { topMargin = dp(10) })
         }
 
         val params = WindowManager.LayoutParams(
@@ -475,6 +485,36 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     fun destroy() {
         hide()
         readySound.release()
+    }
+
+    /** 34dp 玻璃珠：雾蓝径向渐变 + 白色小鲸鱼图标 + 1dp 高光边。 */
+    private fun beadBitmap(context: Context): Bitmap {
+        val size = dp(34).coerceAtLeast(34)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val r = size / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = RadialGradient(
+            r * 0.72f, r * 0.28f, r,
+            intArrayOf(0xFF8FE7DA.toInt(), 0xFF4B7FA8.toInt(), 0xFF1B3347.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(r, r, r, paint)
+        val icon = runCatching { context.getDrawable(io.github.ccch1mneyyy.dsh_app.R.drawable.ic_stat_dsh) }.getOrNull()
+        if (icon != null) {
+            val inset = (r * 0.42f).toInt()
+            icon.setBounds(inset, inset, size - inset, size - inset)
+            icon.setTint(Color.WHITE)
+            icon.draw(canvas)
+        }
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).toFloat()
+            color = 0x80FFFFFF.toInt()
+        }
+        canvas.drawCircle(r, r, r - rim.strokeWidth / 2f, rim)
+        return out
     }
 
     private fun dp(value: Int): Int =
