@@ -33,6 +33,26 @@ import java.util.Locale
  * saying. A refused request still speaks, as before: focus is for the others, not a gate on her voice.
  */
 class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+    companion object {
+        @Volatile private var instance: CompanionVoicePlugin? = null
+
+        /**
+         * 唤醒录音前把悠悠自己的声音停掉并释放音频焦点：否则刚说完话又立刻唤醒时，
+         * 播放器还占着音频通道，录音拿到的是一串静音，面板上没有任何电平。
+         */
+        internal fun stopForWake() {
+            instance?.let { plugin -> plugin.main.post { plugin.stopSpeechNow() } }
+        }
+    }
+
+    private fun stopSpeechNow() {
+        runCatching { tts?.stop() }
+        speaking.clear()
+        runCatching { player?.release() }
+        player = null
+        playing = null
+        abandonFocus()
+    }
     private lateinit var methods: MethodChannel
     private lateinit var context: Context
     private val main = Handler(Looper.getMainLooper())
@@ -49,11 +69,13 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private val speaking = HashSet<String>()
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        instance = this
         context = binding.applicationContext
         methods = MethodChannel(binding.binaryMessenger, CHANNEL).also { it.setMethodCallHandler(this) }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        if (instance === this) instance = null
         methods.setMethodCallHandler(null)
         tts?.stop()
         speaking.clear()
