@@ -19,6 +19,27 @@ class VoiceAssistantTts {
   static final CompanionVoice _voice = CompanionVoice();
   static bool _ready = false;
   static int _lastAck = -1;
+  static bool _streamStarted = false;
+
+  /// 流式朗读：每一句念之前调用，第一句打断旧的，后面排队接着念。
+  static Future<void> speakSentence(String sentence) async {
+    final text = speechTextForReply(sentence);
+    if (text.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool(voiceAssistantTtsPrefKey) ?? true)) return;
+    } on Object {}
+    if (!_ready) {
+      _ready = await _voice.ready();
+      if (!_ready) return;
+    }
+    final first = !_streamStarted;
+    _streamStarted = true;
+    await _voice.speak('va-${DateTime.now().microsecondsSinceEpoch}', text, flush: first);
+  }
+
+  /// 新一轮开始：下一句重新打断。
+  static void beginStream() => _streamStarted = false;
 
   /// 收到指令时马上回一句，让老板知道听见了；每次换一个说法。
   static Future<void> speakAcknowledgment() async {

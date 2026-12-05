@@ -350,8 +350,18 @@ class YoyoVoiceService {
     final cancel = Completer<void>();
     _learnCancel = cancel;
     VoiceRecipeLearnResult result;
+    var streamedSpeech = false;
+    VoiceAssistantTts.beginStream();
     try {
-      result = await _learner.request(connection.client, original, cancel: cancel);
+      result = await _learner.request(
+        connection.client,
+        original,
+        cancel: cancel,
+        onSentence: (sentence) {
+          streamedSpeech = true;
+          unawaited(VoiceAssistantTts.speakSentence(sentence));
+        },
+      );
     } on Object catch (error) {
       if (run != _run) return;
       _panel('已发送', detail: '等回复失败：${_short(_describe(error), 120)}', phase: 'sent');
@@ -360,8 +370,8 @@ class YoyoVoiceService {
       if (identical(_learnCancel, cancel)) _learnCancel = null;
     }
     if (run != _run) return;
-    // 语音助手回复念出来（只念前两三句，见 speechTextForReply）。
-    unawaited(VoiceAssistantTts.speakReply(result.answer));
+    // 已经在流式念了就不再整套重念；没有流式（如配置/网络）才念最终回复。
+    if (!streamedSpeech) unawaited(VoiceAssistantTts.speakReply(result.answer));
     final recipe = result.recipe;
     if (recipe != null) {
       try {

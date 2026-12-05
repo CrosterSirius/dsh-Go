@@ -30,7 +30,12 @@ class VoiceRecipeLearner {
 
   /// 发送一条以「〔语音〕」开头的消息，并等这一轮的回复。
   /// [cancel] 完成时立即结束等待（面板的「停止」）。
-  Future<VoiceRecipeLearnResult> request(DshClient client, String text, {Completer<void>? cancel}) async {
+  Future<VoiceRecipeLearnResult> request(
+    DshClient client,
+    String text, {
+    Completer<void>? cancel,
+    void Function(String sentence)? onSentence,
+  }) async {
     final prompt = '〔语音〕$text';
     final baseline = Completer<int>();
     final done = Completer<VoiceRecipeLearnResult>();
@@ -43,6 +48,36 @@ class VoiceRecipeLearner {
     var promptSent = false;
     String? blockError;
     var lastAnswer = '';
+    // 流式朗读：边生成边把完整句子交出去念，别等整段回复。
+    var pendingSpeech = '';
+    var spokenChars = 0;
+    var speechDone = false;
+    void emitSentence(String raw) {
+      if (speechDone) return;
+      final sentence = raw.trim();
+      if (sentence.length < 2) return;
+      spokenChars += sentence.length;
+      if (spokenChars > 200) speechDone = true;
+      onSentence?.call(sentence);
+    }
+    void onTextDelta(String delta) {
+      if (speechDone || onSentence == null) return;
+      pendingSpeech += delta;
+      final fence = pendingSpeech.indexOf('```');
+      if (fence >= 0) {
+        pendingSpeech = pendingSpeech.substring(0, fence);
+        speechDone = true; // 后面是配方代码块，不念
+      }
+      while (true) {
+        final match = RegExp(r'[。！？!?；;\n]').firstMatch(pendingSpeech);
+        if (match == null) break;
+        final end = match.end;
+        final sentence = pendingSpeech.substring(0, end);
+        pendingSpeech = pendingSpeech.substring(end);
+        emitSentence(sentence);
+        if (speechDone) return;
+      }
+    }
 
     void finish(VoiceRecipeLearnResult result) {
       if (done.isCompleted) return;
@@ -69,7 +104,7 @@ class VoiceRecipeLearner {
         .watch(
           sessionId,
           options: const WatchOptions(
-            assistantStream: false,
+            assistantStream: true,
             activate: false,
             includeHostEvents: false,
             includeConnectionEvents: false,
@@ -106,6 +141,13 @@ class VoiceRecipeLearner {
               if (!inThisTurn(event.seq)) return;
               lastAnswer = event.message.text;
               inspectAnswer(lastAnswer);
+              return;
+            }
+            if (event is AssistantChunkEvent) {
+              final chunk = event.chunk;
+              if (chunk is TextDeltaChunk && promptSent && userSeq != null) {
+                onTextDelta(chunk.text);
+              }
               return;
             }
             if (event is TurnEndedEvent) {
