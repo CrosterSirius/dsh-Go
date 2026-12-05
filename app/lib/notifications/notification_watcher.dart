@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../state/connection_state.dart';
-import '../state/sessions_state.dart' show privateAssistantSessionId;
+import '../state/sessions_state.dart' show privateAssistantSessionId, voiceAssistantSessionId;
 import '../voice_recipe/voice_assistant_tts.dart';
 
 /// 通知主动反应开关（默认开）。
@@ -111,6 +111,12 @@ class NotificationWatcher {
       await client.prompt(privateAssistantSessionId, body);
     } on Object {
       // 没连上或会话忙时不打扰。
+    }
+    // 语音助手也放一份：悠悠能接着聊这条通知（它自己会念、会答）。
+    try {
+      await client.prompt(voiceAssistantSessionId, body);
+    } on Object {
+      // 同上。
     }
   }
 }
