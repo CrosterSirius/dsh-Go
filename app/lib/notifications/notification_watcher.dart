@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../state/connection_state.dart';
 import '../state/sessions_state.dart' show voiceAssistantSessionId;
+import '../ui/chat/voice/voice_bridge.dart';
 import '../voice_recipe/voice_assistant_tts.dart';
 
 /// 通知主动反应开关（默认开）。
@@ -88,11 +89,93 @@ class NotificationWatcher {
         };
         // 1) 念出来：谁发的、说了什么（短）。
         unawaited(VoiceAssistantTts.speakReply(title.isEmpty ? '$app：$text' : '$app，$title：$text'));
-        // 2) 交给私人助理判断，是否需要提醒或处理。
+        // 2) 微信消息：念完建议回一句，等老板说“发送”或给新内容，直接替他回。
+        if (pkg == 'com.tencent.mm') unawaited(_offerReply(title, text));
+        // 3) 交给语音助手判断，是否需要提醒或处理。
         unawaited(_forward(app, title, text));
       }
     } finally {
       _ticking = false;
+    }
+  }
+
+  static String _suggestReply(String text) {
+    if (text.contains('?') || text.contains('？')) return '等我看一下，马上回你';
+    if (RegExp(r'小心|注意|早点|回来|到家').hasMatch(text)) return '知道了';
+    return '收到，我看到了';
+  }
+
+  /// 念出建议回复并听几秒：说“发送”就发；“改成/换成/回他 …”按新内容发；“算了/不发”就不发。
+  Future<void> _offerReply(String title, String text) async {
+    final contact = title.replaceAll(RegExp(r'\[[^\]]*\]$'), '').trim();
+    if (contact.isEmpty) return;
+    final suggestion = _suggestReply(text);
+    await VoiceAssistantTts.speakReply('要不回：$suggestion。说“发送”我就发，或者告诉我改成什么。');
+    final bridge = MethodChannelVoiceBridge();
+    final spoken = StringBuffer();
+    final done = Completer<void>();
+    StreamSubscription<VoiceEvent>? sub;
+    Timer? timer;
+    try {
+      sub = bridge.events.listen((event) {
+        switch (event) {
+          case VoicePartial(:final text):
+            spoken
+              ..clear()
+              ..write(text);
+          case VoiceFinal(:final text):
+            spoken
+              ..clear()
+              ..write(text);
+            if (!done.isCompleted) done.complete();
+          case VoiceError() || VoiceEnd():
+            if (!done.isCompleted) done.complete();
+          default:
+            break;
+        }
+      });
+      await bridge.startRecognizer(language: 'zh-CN');
+      timer = Timer(const Duration(seconds: 8), () {
+        if (!done.isCompleted) done.complete();
+      });
+      await done.future;
+    } on Object {
+      return;
+    } finally {
+      timer?.cancel();
+      unawaited(sub?.cancel());
+      unawaited(bridge.stop().catchError((_) => null));
+    }
+    final heard = spoken.toString().trim();
+    if (heard.isEmpty) return;
+    if (RegExp(r'不发|算了|不用回').hasMatch(heard)) {
+      unawaited(VoiceAssistantTts.speakReply('好，不发。'));
+      return;
+    }
+    String? outgoing;
+    final change = RegExp(r'(?:改成|换成|回(?:他|她)|说)\s*[:：]?\s*(.+)').firstMatch(heard);
+    if (change != null) {
+      outgoing = change
+          .group(1)!
+          .replaceAll(RegExp(r'(?:然后)?(?:发给他|发给她|发送|发出去).*$'), '')
+          .trim();
+    } else if (RegExp(r'发送|发出去|发给他|发给她|就发|发吧').hasMatch(heard)) {
+      outgoing = suggestion;
+    }
+    if (outgoing == null || outgoing.isEmpty) {
+      unawaited(VoiceAssistantTts.speakReply('没听清，先没发。'));
+      return;
+    }
+    try {
+      final channel = const MethodChannel('dsh/yoyo_voice');
+      final result = await channel.invokeMapMethod<String, Object?>('runTool', {
+        'name': 'wechat_send',
+        'args': {'name': contact, 'text': outgoing, 'confirm': 'never', 'display': 'foreground'},
+      });
+      final ok = result?['ok'] == true;
+      unawaited(VoiceAssistantTts.speakReply(ok ? '发出去了。' : '没发成，你看一下手机。'));
+    } on Object {
+      unawaited(VoiceAssistantTts.speakReply('没发成，你看一下手机。'));
     }
   }
 
