@@ -1,5 +1,5 @@
-// 通知的「主动反应」：微信/QQ/短信来了，先念出来，再把内容交给私人助理判断
-// 要不要提醒老板。记录本身由原生 DshNotificationLog 写文件，这里周期读取。
+// 通知的「主动反应」：微信/QQ 来了先念出来；短信只转发，不朗读。
+// 记录本身由原生 DshNotificationLog 写文件，这里周期读取。
 //
 // 只处理消息类应用，频率受限，避免刷屏和误操作；不回声、不回发消息。
 
@@ -13,7 +13,6 @@ import '../state/connection_state.dart';
 import '../state/sessions_state.dart' show voiceAssistantSessionId;
 import '../ui/chat/voice/voice_bridge.dart';
 import '../voice_recipe/voice_assistant_tts.dart';
-import 'notification_speech.dart';
 
 /// 通知主动反应开关（默认开）。
 const notificationWatchEnabledPrefKey = 'notificationWatchEnabled';
@@ -88,24 +87,24 @@ class NotificationWatcher {
           'com.tencent.mobileqq' => 'QQ',
           _ => '短信',
         };
-        // 没接耳机不扩音播报：只记录和转发，不出声。
-        final loud = await _headphonesConnected();
-        // 系统自己的消息提示音会盖住播报：等它响完再开口。
-        if (loud) await Future<void>.delayed(const Duration(milliseconds: 1800));
-        // 1) 先念完（微信还有建议回复和 5 秒确认），再转发给语音助手；
-        //    转发会触发生成一轮对话，结束音效会打断正在念的内容。
-        if (loud) {
-          if (pkg == 'com.tencent.mm') {
-            await _offerReply(app, title, text);
-          } else {
-            // 短信正文常常很长，只念精简版；转发给助手的仍是完整原文。
-            final spoken = app == '短信'
-                ? smsSpeechText(title, text)
-                : (title.isEmpty ? '$app：$text' : '$app，$title：$text');
-            if (spoken.isNotEmpty) await VoiceAssistantTts.speakBlocking(spoken);
+        // 短信不朗读：内容通常很长，念完又慢又吵；仍把完整原文转给语音助手，
+        // 由她判断要不要提醒。微信/QQ 保留原来的先念后转发。
+        if (app != '短信') {
+          // 没接耳机不扩音播报：只记录和转发，不出声。
+          final loud = await _headphonesConnected();
+          // 系统自己的消息提示音会盖住播报：等它响完再开口。
+          if (loud) await Future<void>.delayed(const Duration(milliseconds: 1800));
+          // 先念完（微信还有建议回复和 5 秒确认），再转发给语音助手；
+          // 转发会触发生成一轮对话，结束音效会打断正在念的内容。
+          if (loud) {
+            if (pkg == 'com.tencent.mm') {
+              await _offerReply(app, title, text);
+            } else {
+              await VoiceAssistantTts.speakBlocking(title.isEmpty ? '$app：$text' : '$app，$title：$text');
+            }
           }
         }
-        // 2) 念完再交给语音助手判断，避免回合结束音把播报打断。
+        // 念完（短信则直接）再交给语音助手判断，避免回合结束音把播报打断。
         await _forward(app, title, text);
       }
     } finally {
