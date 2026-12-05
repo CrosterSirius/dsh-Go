@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../companion/companion_voice_source.dart';
 import '../../feel/feel.dart';
@@ -15,6 +16,7 @@ import '../../state/voice_model_state.dart';
 import '../../state/voice_settings.dart';
 import '../../state/voice_state.dart';
 import '../../voiceprint/voiceprint_controller.dart';
+import '../../voice_recipe/voice_assistant_tts.dart' show voiceAssistantTtsVoicePrefKey;
 import '../../voiceprint/voiceprint_page.dart';
 import '../common/app_dialog.dart';
 import '../companion/companion_voice_page.dart';
@@ -156,6 +158,11 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
             ),
           ],
         ),
+        const SettingsSection(
+          title: '悠悠的音色',
+          footer: Text('语音助手回复的云端音色；换完叫一声悠悠就能听出区别。'),
+          children: [_YoyoVoiceTile()],
+        ),
         SettingsSection(
           title: l10n.voiceModeSection,
           footer: harmonyLocal ? Text(l10n.harmonyVoiceLocalLine, key: const ValueKey('voice-local-line')) : null,
@@ -276,6 +283,80 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
       ],
     );
   }
+}
+
+/// 悠悠（语音助手）的云端音色：晓晓 / 御姐 / 童音。
+class _YoyoVoiceTile extends ConsumerStatefulWidget {
+  const _YoyoVoiceTile();
+
+  @override
+  ConsumerState<_YoyoVoiceTile> createState() => _YoyoVoiceTileState();
+}
+
+class _YoyoVoiceTileState extends ConsumerState<_YoyoVoiceTile> {
+  static const _options = <String, String>{
+    'xiaoxiao': '晓晓 · 温柔',
+    'yujie': '御姐 · 低沉一点',
+    'tongyin': '童音 · 偏高',
+  };
+
+  String _voice = 'xiaoxiao';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(voiceAssistantTtsVoicePrefKey);
+      if (saved != null && _options.containsKey(saved) && mounted) setState(() => _voice = saved);
+    } on Object {
+      // 读不到就保持默认。
+    }
+  }
+
+  Future<void> _pick() async {
+    final chosen = await showAppDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('悠悠的音色'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final entry in _options.entries)
+              RadioListTile<String>(
+                value: entry.key,
+                groupValue: _voice,
+                title: Text(entry.value),
+                onChanged: (value) => Navigator.of(dialog).pop(value),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('取消')),
+        ],
+      ),
+    );
+    if (chosen == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(voiceAssistantTtsVoicePrefKey, chosen);
+    } on Object {
+      return;
+    }
+    if (mounted) setState(() => _voice = chosen);
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsTile(
+        key: const ValueKey('yoyo-voice'),
+        title: '音色',
+        subtitle: Text(_options[_voice] ?? _options['xiaoxiao']!),
+        onTap: () => unawaited(_pick()),
+      );
 }
 
 /// The person's own cloud recognizer (OpenAI-compatible): saved as typed.

@@ -29,6 +29,7 @@ class VoiceAssistantTts {
 
   static final CompanionVoice _voice = CompanionVoice();
   static final Queue<String> _queue = Queue<String>();
+  static final Map<String, String> _prefetched = {};
   static StreamSubscription<CompanionVoiceEvent>? _events;
   static Completer<void>? _done;
   static String? _currentId;
@@ -103,8 +104,18 @@ class VoiceAssistantTts {
     try {
       while (_queue.isNotEmpty && epoch == _epoch) {
         final text = _queue.removeFirst();
-        final path = await _cloudAudio(text);
-        if (epoch != _epoch || _queue.isNotEmpty && epoch != _epoch) return;
+        final cached = _prefetched.remove(text);
+        final path = cached ?? await _cloudAudio(text);
+        // 下一句在念这句的同时先下好，句与句之间就不用在网上等。
+        if (_queue.isNotEmpty) {
+          final next = _queue.first;
+          if (!_prefetched.containsKey(next)) {
+            unawaited(_cloudAudio(next).then((prepared) {
+              if (prepared != null && epoch == _epoch) _prefetched[next] = prepared;
+            }));
+          }
+        }
+        if (epoch != _epoch) return;
         if (path != null) {
           await _play(path);
         } else {
