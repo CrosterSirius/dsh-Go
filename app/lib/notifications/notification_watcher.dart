@@ -110,7 +110,9 @@ class NotificationWatcher {
     final contact = title.replaceAll(RegExp(r'\[[^\]]*\]$'), '').trim();
     if (contact.isEmpty) return;
     final suggestion = _suggestReply(text);
-    await VoiceAssistantTts.speakReply('要不回：$suggestion。说“发送”我就发，或者告诉我改成什么。');
+    await VoiceAssistantTts.speakReply('要不回：$suggestion。');
+    // 念完用同一个“就绪”敲门声提示：接下来 5 秒说“发送”或“改成…”。
+    await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
     final bridge = MethodChannelVoiceBridge();
     final spoken = StringBuffer();
     final done = Completer<void>();
@@ -135,7 +137,7 @@ class NotificationWatcher {
         }
       });
       await bridge.startRecognizer(language: 'zh-CN');
-      timer = Timer(const Duration(seconds: 8), () {
+      timer = Timer(const Duration(seconds: 5), () {
         if (!done.isCompleted) done.complete();
       });
       await done.future;

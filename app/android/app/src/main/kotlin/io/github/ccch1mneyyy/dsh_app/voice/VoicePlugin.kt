@@ -57,6 +57,7 @@ class VoicePlugin :
     private var recognizerEnvironment: VoiceEnvironment? = null
     private var recorder: WavRecorder? = null
     private var recognizerMic = 0
+    private var cueSound: VoiceReadySound? = null
     private var recorderMic = 0
     private var releasingRecorders = 0
     private val afterRecorderRelease = ArrayList<() -> Unit>()
@@ -71,6 +72,8 @@ class VoicePlugin :
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         StreamingPcm.disable()
+        cueSound?.release()
+        cueSound = null
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
         releaseAll()
@@ -119,6 +122,12 @@ class VoicePlugin :
                 ))
             }
             "requestPermission" -> requestPermission(result)
+            // 短提示音：通知建议回复念完后，用同一个“就绪”敲门声提示可以说话了。
+            "cue" -> {
+                val sound = cueSound ?: VoiceReadySound(appContext).also { cueSound = it }
+                sound.play()
+                result.success(null)
+            }
             // The microphone grant as it stands, without asking.
             "permission" -> result.success(if (hasPermission()) "granted" else "denied")
             "openSettings" -> result.success(openSettings())
