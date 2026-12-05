@@ -69,6 +69,8 @@ object LiveActivity {
     private const val REFRESH_MS = 4 * 60_000L
     private const val TIMEOUT_MS = 10 * 60_000L
     private const val ENDING_TIMEOUT_MS = 15_000L
+    /** 一段工作和下一段之间留点宽限：连续几次手机操作之间胶囊不要一闪一闪。 */
+    private const val GRACE_MS = 20_000L
     private const val PORTRAIT_DP = 64
     private const val ISLAND_TTL_MS = 60_000L
 
@@ -261,11 +263,12 @@ object LiveActivity {
         }
         if (content == null) {
             handler.removeCallbacks(repost)
-            if (posted) nm(ctx).cancel(ID)
-            posted = false
-            shown = null
+            // 不立刻撤：手机操作是一条条工具调用，中间停顿时先留着，宽限期内没新内容
+            // 再收掉。否则胶囊会一会儿有一会儿没有。
+            if (posted) handler.postDelayed(endNow, GRACE_MS)
             return
         }
+        handler.removeCallbacks(endNow)
         if (content == shown) return
         runCatching { post(ctx, content) }.onFailure { return }
         posted = true
@@ -273,6 +276,14 @@ object LiveActivity {
         postedAt = SystemClock.elapsedRealtime()
         handler.removeCallbacks(repost)
         if (!content.ending) handler.postDelayed(repost, REFRESH_MS)
+    }
+
+    private val endNow = Runnable {
+        val ctx = app ?: return@Runnable
+        handler.removeCallbacks(endNow)
+        if (posted) nm(ctx).cancel(ID)
+        posted = false
+        shown = null
     }
 
     private fun phoneContent(ctx: Context): LiveContent? {
