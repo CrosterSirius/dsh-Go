@@ -34,6 +34,7 @@ import 'ui/shell/root_gate.dart';
 import 'ui/theme/theme.dart';
 import 'ui_config/ui_config_state.dart';
 import 'usage/usage_stats.dart';
+import 'notifications/notification_watcher.dart';
 import 'voice_recipe/yoyo_voice_service.dart';
 
 class DshApp extends ConsumerStatefulWidget {
@@ -104,6 +105,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     ref.read(companionInitiativeProvider);
     // YOYO 悬浮面板：原生录音后交给云端识别和本地配方；没有连接时只更新面板。
     ref.read(yoyoVoiceServiceProvider).start();
+    // 通知主动反应：微信/QQ/短信来了先念，再交给私人助理判断。
+    ref.read(notificationWatchProvider).start();
     // 刷新率: some systems cap third-party apps at 60 Hz and then show their per-app
     // switch as an in-app setting; the app answers frames to run at the fastest rate
     // while it is actually drawing (see RefreshRateService).

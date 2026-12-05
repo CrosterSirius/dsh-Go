@@ -16,6 +16,7 @@ import '../../state/voice_model_state.dart';
 import '../../state/voice_settings.dart';
 import '../../state/voice_state.dart';
 import '../../voiceprint/voiceprint_controller.dart';
+import '../../notifications/notification_watcher.dart' show notificationWatchEnabledPrefKey;
 import '../../voice_recipe/voice_assistant_tts.dart'
     show voiceAssistantTtsEnginePrefKey, voiceAssistantTtsVoicePrefKey;
 import '../../voiceprint/voiceprint_page.dart';
@@ -162,7 +163,7 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
         const SettingsSection(
           title: '悠悠的音色',
           footer: Text('语音助手回复的云端音色；换完叫一声悠悠就能听出区别。'),
-          children: [_YoyoVoiceTile(), _YoyoVoiceEngineTile()],
+          children: [_YoyoVoiceTile(), _YoyoVoiceEngineTile(), _NotificationWatchTile()],
         ),
         SettingsSection(
           title: l10n.voiceModeSection,
@@ -357,6 +358,53 @@ class _YoyoVoiceTileState extends ConsumerState<_YoyoVoiceTile> {
         title: '音色',
         subtitle: _options[_voice] ?? _options['xiaoxiao'],
         onTap: () => unawaited(_pick()),
+      );
+}
+
+/// 通知主动反应：通知来了先念，再交给私人助理判断。
+class _NotificationWatchTile extends ConsumerStatefulWidget {
+  const _NotificationWatchTile();
+
+  @override
+  ConsumerState<_NotificationWatchTile> createState() => _NotificationWatchTileState();
+}
+
+class _NotificationWatchTileState extends ConsumerState<_NotificationWatchTile> {
+  bool _on = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(notificationWatchEnabledPrefKey);
+      if (saved != null && mounted) setState(() => _on = saved);
+    } on Object {
+      // 默认开。
+    }
+  }
+
+  Future<void> _set(bool on) async {
+    setState(() => _on = on);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(notificationWatchEnabledPrefKey, on);
+    } on Object {
+      // 存不下这一次也照当前界面工作。
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsSwitchTile(
+        key: const ValueKey('notification-watch'),
+        title: '通知主动反应',
+        subtitle: '微信/QQ/短信来了先念出来，再交给私人助理判断',
+        value: _on,
+        onChanged: (on) => unawaited(_set(on)),
       );
 }
 
