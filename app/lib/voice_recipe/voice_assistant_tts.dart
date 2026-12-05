@@ -22,6 +22,9 @@ const voiceAssistantTtsPrefKey = 'voiceAssistantTtsEnabled';
 /// 云端音色（服务器 dsh-tts 的 voice 参数）：晓晓最自然。
 const voiceAssistantTtsVoicePrefKey = 'voiceAssistantTtsVoice';
 
+/// 朗读走哪条路：'system' = 手机本地 TTS 引擎（快，默认）；'cloud' = 云端神经音色（自然）。
+const voiceAssistantTtsEnginePrefKey = 'voiceAssistantTtsEngine';
+
 const _ttsEndpoint = 'https://wb.chengyousmart.com/tts';
 
 class VoiceAssistantTts {
@@ -98,12 +101,26 @@ class VoiceAssistantTts {
     unawaited(_pump(_epoch));
   }
 
+  static Future<bool> _useCloud() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(voiceAssistantTtsEnginePrefKey) == 'cloud';
+    } on Object {
+      return false;
+    }
+  }
+
   static Future<void> _pump(int epoch) async {
     if (_worker) return;
     _worker = true;
+    final useCloud = await _useCloud();
     try {
       while (_queue.isNotEmpty && epoch == _epoch) {
         final text = _queue.removeFirst();
+        if (!useCloud) {
+          await _systemSpeak(text);
+          continue;
+        }
         final cached = _prefetched.remove(text);
         final path = cached ?? await _cloudAudio(text);
         // 下一句在念这句的同时先下好，句与句之间就不用在网上等。

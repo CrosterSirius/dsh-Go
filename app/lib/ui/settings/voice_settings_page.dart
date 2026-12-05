@@ -16,7 +16,8 @@ import '../../state/voice_model_state.dart';
 import '../../state/voice_settings.dart';
 import '../../state/voice_state.dart';
 import '../../voiceprint/voiceprint_controller.dart';
-import '../../voice_recipe/voice_assistant_tts.dart' show voiceAssistantTtsVoicePrefKey;
+import '../../voice_recipe/voice_assistant_tts.dart'
+    show voiceAssistantTtsEnginePrefKey, voiceAssistantTtsVoicePrefKey;
 import '../../voiceprint/voiceprint_page.dart';
 import '../common/app_dialog.dart';
 import '../companion/companion_voice_page.dart';
@@ -161,7 +162,7 @@ class _VoiceSettingsPageState extends ConsumerState<VoiceSettingsPage> {
         const SettingsSection(
           title: '悠悠的音色',
           footer: Text('语音助手回复的云端音色；换完叫一声悠悠就能听出区别。'),
-          children: [_YoyoVoiceTile()],
+          children: [_YoyoVoiceTile(), _YoyoVoiceEngineTile()],
         ),
         SettingsSection(
           title: l10n.voiceModeSection,
@@ -355,6 +356,81 @@ class _YoyoVoiceTileState extends ConsumerState<_YoyoVoiceTile> {
         key: const ValueKey('yoyo-voice'),
         title: '音色',
         subtitle: _options[_voice] ?? _options['xiaoxiao'],
+        onTap: () => unawaited(_pick()),
+      );
+}
+
+/// 悠悠的朗读走本地系统引擎（快）还是云端（自然）。
+class _YoyoVoiceEngineTile extends ConsumerStatefulWidget {
+  const _YoyoVoiceEngineTile();
+
+  @override
+  ConsumerState<_YoyoVoiceEngineTile> createState() => _YoyoVoiceEngineEngineState();
+}
+
+class _YoyoVoiceEngineEngineState extends ConsumerState<_YoyoVoiceEngineTile> {
+  String _engine = 'system';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(voiceAssistantTtsEnginePrefKey);
+      if (saved != null && mounted) setState(() => _engine = saved);
+    } on Object {
+      // 读不到就保持默认（本地引擎）。
+    }
+  }
+
+  Future<void> _pick() async {
+    final chosen = await showAppDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('朗读方式'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RadioListTile<String>(
+              value: 'system',
+              groupValue: _engine,
+              title: const Text('本地引擎 · 快'),
+              subtitle: const Text('手机系统 TTS（建议装讯飞语记），几乎零等待'),
+              onChanged: (value) => Navigator.of(dialog).pop(value),
+            ),
+            RadioListTile<String>(
+              value: 'cloud',
+              groupValue: _engine,
+              title: const Text('云端 · 自然'),
+              subtitle: const Text('服务器神经音色，每句约 0.5~1 秒延迟'),
+              onChanged: (value) => Navigator.of(dialog).pop(value),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('取消')),
+        ],
+      ),
+    );
+    if (chosen == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(voiceAssistantTtsEnginePrefKey, chosen);
+    } on Object {
+      return;
+    }
+    if (mounted) setState(() => _engine = chosen);
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsTile(
+        key: const ValueKey('yoyo-voice-engine'),
+        title: '朗读方式',
+        subtitle: _engine == 'cloud' ? '云端 · 自然（有延迟）' : '本地引擎 · 快（讯飞等）',
         onTap: () => unawaited(_pick()),
       );
 }
