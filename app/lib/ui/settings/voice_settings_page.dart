@@ -354,7 +354,7 @@ class _YoyoVoiceTileState extends ConsumerState<_YoyoVoiceTile> {
   Widget build(BuildContext context) => SettingsTile(
         key: const ValueKey('yoyo-voice'),
         title: '音色',
-        subtitle: Text(_options[_voice] ?? _options['xiaoxiao']!),
+        subtitle: _options[_voice] ?? _options['xiaoxiao'],
         onTap: () => unawaited(_pick()),
       );
 }
