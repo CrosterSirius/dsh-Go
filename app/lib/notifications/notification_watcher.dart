@@ -89,6 +89,8 @@ class NotificationWatcher {
         };
         // 没接耳机不扩音播报：只记录和转发，不出声。
         final loud = await _headphonesConnected();
+        // 系统自己的消息提示音会盖住播报：等它响完再开口。
+        if (loud) await Future<void>.delayed(const Duration(milliseconds: 1800));
         // 1) 微信消息：念完内容→念建议回复→提示音→听 5 秒，按老板的话回复。
         if (loud) {
           if (pkg == 'com.tencent.mm') {
