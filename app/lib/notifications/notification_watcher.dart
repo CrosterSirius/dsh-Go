@@ -77,7 +77,7 @@ class NotificationWatcher {
         if (!_watchPackages.contains(pkg)) continue;
         final title = (map['title']?.toString() ?? '').trim();
         final text = (map['text']?.toString() ?? '').trim();
-        if (title.isEmpty() && text.isEmpty()) continue;
+        if (title.isEmpty && text.isEmpty) continue;
         final key = '$ts|$pkg|$title|$text';
         if (!_seen.add(key)) continue;
         if (_seen.length > 800) _seen.clear();
