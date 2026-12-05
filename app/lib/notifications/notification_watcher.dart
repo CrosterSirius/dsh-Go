@@ -91,16 +91,17 @@ class NotificationWatcher {
         final loud = await _headphonesConnected();
         // 系统自己的消息提示音会盖住播报：等它响完再开口。
         if (loud) await Future<void>.delayed(const Duration(milliseconds: 1800));
-        // 1) 微信消息：念完内容→念建议回复→提示音→听 5 秒，按老板的话回复。
+        // 1) 先念完（微信还有建议回复和 5 秒确认），再转发给语音助手；
+        //    转发会触发生成一轮对话，结束音效会打断正在念的内容。
         if (loud) {
           if (pkg == 'com.tencent.mm') {
-            unawaited(_offerReply(app, title, text));
+            await _offerReply(app, title, text);
           } else {
-            unawaited(VoiceAssistantTts.speakReply(title.isEmpty ? '$app：$text' : '$app，$title：$text'));
+            await VoiceAssistantTts.speakBlocking(title.isEmpty ? '$app：$text' : '$app，$title：$text');
           }
         }
-        // 2) 交给语音助手判断，是否需要提醒或处理。
-        unawaited(_forward(app, title, text));
+        // 2) 念完再交给语音助手判断，避免回合结束音把播报打断。
+        await _forward(app, title, text);
       }
     } finally {
       _ticking = false;
