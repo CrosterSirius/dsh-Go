@@ -43,6 +43,8 @@ class NotificationWatcher {
   DateTime? _lastForward;
   String _recentContent = '';
   DateTime? _recentContentAt;
+  final List<_Notice> _pending = <_Notice>[];
+  bool _processing = false;
   bool _ticking = false;
 
   /// 写诊断日志到原生 dsh-yoyo.log，用来查播报链路（不打扰用户）。
@@ -112,35 +114,14 @@ class NotificationWatcher {
         _recentContent = contentKey;
         _recentContentAt = DateTime.now();
         await _log('notify pkg=$pkg title=${title.length} text=${text.length}');
-        // 短信不朗读：内容通常很长，念完又慢又吵；仍把完整原文转给语音助手，
-        // 由她判断要不要提醒。微信/QQ 保留原来的先念后转发。
-        try {
-        if (app != '短信') {
-          // 没接耳机不扩音播报：只记录和转发，不出声。
-          final loud = await _headphonesConnected();
-          await _log('headphones=$loud');
-          // 系统自己的消息提示音会盖住播报：等它响完再开口。
-          if (loud) await Future<void>.delayed(const Duration(milliseconds: 1800));
-          // 先念完（微信还有建议回复和 5 秒确认），再转发给语音助手；
-          // 转发会触发生成一轮对话，结束音效会打断正在念的内容。
-          if (loud) {
-            if (pkg == 'com.tencent.mm') {
-              await _offerReply(app, title, text);
-            } else {
-              await VoiceAssistantTts.speakBlocking(title.isEmpty ? '$app：$text' : '$app，$title：$text');
-            }
-          }
-        }
-        } on Object catch (e) {
-          await _log('notify error: $e');
-        }
-        // 念完（短信则直接）再交给语音助手判断，避免回合结束音把播报打断。
-        try {
-          await _forward(app, title, text);
-          await _log('forwarded');
-        } on Object catch (e) {
-          await _log('forward error: $e');
-        }
+        _pending.add(_Notice(
+          app: app,
+          title: title,
+          text: text,
+          speech: _speechTextFor(app, title, text),
+          sms: app == '短信',
+        ));
+        unawaited(_processPending());
       }
     } finally {
       _ticking = false;
@@ -161,22 +142,86 @@ class NotificationWatcher {
     return '收到，我看到了';
   }
 
-  /// 念出建议回复并听几秒：说“发送”就发；“改成/换成/回他 …”按新内容发；“算了/不发”就不发。
-  Future<void> _offerReply(String app, String title, String text) async {
-    final contact = title.replaceAll(RegExp(r'\[[^\]]*\]$'), '').trim();
-    if (contact.isEmpty) return;
-    final suggestion = _suggestReply(text);
-    // 完整念出内容和建议，念完再放提示音，否则提示音会把内容盖掉。
-    await _log('wechat speak begin');
-    await VoiceAssistantTts.speakBlocking(title.isEmpty ? '$app：$text' : '$app，$title：$text');
-    await _log('wechat speak content done');
-    await VoiceAssistantTts.speakBlocking('要不回：$suggestion。');
-    await _log('wechat speak suggestion done');
+  /// 通知按“一条一条念”的节奏处理：读的时候新来的接在后面；
+  /// 全部读完后给一次总结 + 一条建议回复，放提示音、等指令。
+  Future<void> _processPending() async {
+    if (_processing) return;
+    _processing = true;
+    try {
+      var batch = 0;
+      var loud = false;
+      var lastApp = '';
+      var contact = '';
+      var latest = '';
+      final parts = <String>[];
+      while (_pending.isNotEmpty) {
+        final notice = _pending.removeAt(0);
+        if (notice.sms) {
+          // 短信不念，只记录后统一转发。
+          parts.add('${notice.title}：${notice.text}');
+          lastApp = notice.app;
+          continue;
+        }
+        lastApp = notice.app;
+        if (batch == 0) {
+          loud = await _headphonesConnected();
+          await _log('headphones=$loud');
+          // 系统提示音会盖住播报：等它响完再开口。
+          if (loud) await Future<void>.delayed(const Duration(milliseconds: 1800));
+        }
+        batch++;
+        contact = notice.title.replaceAll(RegExp(r'\[[^\]]*\]$'), '').trim();
+        latest = notice.speech;
+        parts.add(notice.speech);
+        await _log('speak batch=$batch');
+        if (loud) {
+          // 只念最新一条；念的过程中有新消息会追加进 _pending，循环继续一条条念。
+          await VoiceAssistantTts.speakBlocking(notice.speech);
+        }
+      }
+      if (batch > 0 && loud && contact.isNotEmpty) {
+        final suggestion = _suggestReply(latest);
+        await _log('batch done n=$batch suggestion=$suggestion');
+        await _offerReplyDecision(lastApp, contact, batch, suggestion);
+      }
+      if (parts.isNotEmpty) {
+        try {
+          await _forwardBatch(lastApp, contact, batch, parts);
+          await _log('forwarded');
+        } on Object catch (e) {
+          await _log('forward error: $e');
+        }
+      }
+    } finally {
+      _processing = false;
+    }
+  }
+
+  /// 播报文本：去掉 [3条] 之类前缀和“对话名: ”前缀，多行只念最后一条。
+  static String _speechTextFor(String app, String title, String text) {
+    var body = text.replaceAll(RegExp(r'^\[\d+条\]\s*'), '').trim();
+    final colon = body.indexOf(RegExp(r'[:：]'));
+    if (colon > 0 && colon < 30) {
+      final head = body.substring(0, colon).trim();
+      if (head.isNotEmpty && (head == title || title.contains(head) || head.contains(title))) {
+        body = body.substring(colon + 1).trim();
+      }
+    }
+    final lines = body.split(RegExp(r'\n')).where((l) => l.trim().isNotEmpty).toList();
+    if (lines.isNotEmpty) body = lines.last.trim();
+    if (body.isEmpty) body = title;
+    return app == '短信' ? body : '$app，$title：$body';
+  }
+
+  /// 念出总结和唯一一条建议回复，放提示音，等 5 秒：说“发送”就发；“改成…”换内容；“算了”不发。
+  Future<void> _offerReplyDecision(String app, String contact, int batch, String suggestion) async {
+    await _log('decision begin batch=$batch');
+    await VoiceAssistantTts.speakBlocking(batch > 1 ? '共 $batch 条，最新一条念完了。建议回：$suggestion。' : '建议回：$suggestion。');
+    await _log('suggestion spoken');
     await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
     // 提示音本身 1 秒多，等它放完再开麦，别把提示音录进去。
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    // 用本机离线识别（录一段 → SenseVoice），不依赖系统云端识别：
-    // 厂商识别服务网络不通时会直接报“语音识别网络连接失败”。
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    // 用本机离线识别（录一段 → SenseVoice），不依赖系统云端识别。
     await _log('confirm listen begin');
     String? heardRaw;
     try {
@@ -227,7 +272,7 @@ class NotificationWatcher {
     }
   }
 
-  Future<void> _forward(String app, String title, String text) async {
+  Future<void> _forwardBatch(String app, String title, int batch, List<String> parts) async {
     // 最多每 8 秒转发一条，避免通知洪水把会话刷满。
     final now = DateTime.now();
     final last = _lastForward;
@@ -239,11 +284,24 @@ class NotificationWatcher {
     final instruction = app == '短信'
         ? '（通知监听自动转发：短信只记录到会话，不用提醒老板，也不用回复或操作手机。）'
         : '（通知监听自动转发：判断要不要提醒老板；不需要就简单记下，不要每次都操作手机。）';
-    final body = '〔手机通知〕$app · $who\n$text\n$instruction';
+    final head = app == '短信' ? app : (batch > 1 ? '$app · $who（$batch 条）' : '$app · $who');
+    final body = '〔手机通知〕$head\n${parts.join('\n')}\n$instruction';
     try {
       await client.prompt(voiceAssistantSessionId, body);
     } on Object {
       // 没连上或会话忙时不打扰。
     }
   }
+
+}
+
+/// 一条待播报的通知：只念最新一条，多行也取最后一行。
+class _Notice {
+  const _Notice({required this.app, required this.title, required this.text, required this.speech, required this.sms});
+
+  final String app;
+  final String title;
+  final String text;
+  final String speech;
+  final bool sms;
 }
