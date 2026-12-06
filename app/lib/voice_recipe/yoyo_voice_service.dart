@@ -670,26 +670,6 @@ class YoyoVoiceService {
     }
     return '识别失败：${_short(_describe(error), 120)}';
   }
-}
-
-/// Why local recognition had no text. The panel shows the specific reason.
-enum _LocalAsrFailure { noEngine, modelMissing, noSpeech, decodeFailed }
-
-class _LocalAsrResult {
-  const _LocalAsrResult.text(this.text) : failure = null;
-  const _LocalAsrResult.failure(this.failure) : text = null;
-
-  final String? text;
-  final _LocalAsrFailure? failure;
-}
-
-/// Local failure plus the cloud error that followed it: the panel can name both
-/// instead of reporting only "云端不可用" when the main model was the problem.
-class _YoyoAsrError implements Exception {
-  const _YoyoAsrError(this.local, this.cloud);
-
-  final _LocalAsrFailure? local;
-  final Object cloud;
   /// 通知确认用：录一小段，然后用本机离线模型识别。
   /// 不走系统 SpeechRecognizer（依赖厂商云端，网络差时直接“网络连接失败”）。
   Future<String?> listenForConfirmation({Duration window = const Duration(seconds: 5)}) async {
@@ -715,6 +695,27 @@ class _YoyoAsrError implements Exception {
       return null;
     }
   }
+
+}
+
+/// Why local recognition had no text. The panel shows the specific reason.
+enum _LocalAsrFailure { noEngine, modelMissing, noSpeech, decodeFailed }
+
+class _LocalAsrResult {
+  const _LocalAsrResult.text(this.text) : failure = null;
+  const _LocalAsrResult.failure(this.failure) : text = null;
+
+  final String? text;
+  final _LocalAsrFailure? failure;
+}
+
+/// Local failure plus the cloud error that followed it: the panel can name both
+/// instead of reporting only "云端不可用" when the main model was the problem.
+class _YoyoAsrError implements Exception {
+  const _YoyoAsrError(this.local, this.cloud);
+
+  final _LocalAsrFailure? local;
+  final Object cloud;
 
 }
 
