@@ -333,16 +333,6 @@ class BackgroundDisplay internal constructor(
             if (error is NotAdmitted) ActionResult(false, PhoneTasks.STOPPED_MESSAGE) else throw error
         }
 
-    } catch (error: Throwable) {
-        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
-            "DND",
-            "open failed: ${error.javaClass.simpleName}: ${error.message}; " +
-                "peer=${resourceIo.peer() != null} provider=${runCatching { channelProvider() != null }.getOrDefault(false)}",
-        )
-        clearSnapshot()
-        if (resourceIo.peer() == null) resourceIo.seal()
-        if (error is NotAdmitted) ActionResult(false, PhoneTasks.STOPPED_MESSAGE) else throw error
-
     }
 
     override fun observe(detail: Boolean, image: Boolean): ScreenSnapshot = observeFrame(detail, image, true)

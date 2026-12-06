@@ -2238,8 +2238,7 @@ class PhoneCore(
             override fun shell(command: String, timeoutMs: Long): WechatShellResult =
                 WechatSend.shellResult(
                     PhoneAndroidShell.run(PhoneAndroidShell.Request(command, timeoutMs), owner, tasks, scope,
-                        env.androidShell(), env::enabled, env::isLocked, env::gate, ui,
-                        { env.policies().confirmMode == ConfirmMode.ALWAYS }),
+                        env.androidShell(), env::enabled, env::isLocked, env::gate, ui),
                 )
 
             override fun readOcr(): WechatOcrFrame = env.wechatOcr()
