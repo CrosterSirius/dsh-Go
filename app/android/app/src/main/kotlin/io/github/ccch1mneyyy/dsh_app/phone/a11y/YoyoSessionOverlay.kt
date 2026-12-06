@@ -77,26 +77,19 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             return
         }
 
-        // 玻璃珠头像：小鲸鱼 + 雾蓝渐变 + 细高光边，和设计稿的胶囊头像一套语言。
+        // 细胶囊条：小鲸鱼玻璃珠 + 单行状态 + 停止；说话/待命时只占一条，不挡内容。
         val avatar = ImageView(context).apply {
             setImageBitmap(beadBitmap(context))
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        val title = TextView(context).apply {
-            text = "悠悠"
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-        }
         val close = TextView(context).apply {
             text = "停止"
-            textSize = 12f
-            setTextColor(Color.parseColor("#DCE8FF"))
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            textSize = 11f
+            setTextColor(Color.parseColor("#E6EFFF"))
+            setPadding(dp(9), dp(4), dp(9), dp(4))
             background = GradientDrawable().apply {
-                setCornerRadius(dp(14).toFloat())
-                setColor(0x1FFFFFFF)
+                setCornerRadius(dp(12).toFloat())
+                setColor(0x24FFFFFF)
                 setStroke(dp(1), 0x33FFFFFF)
             }
             setOnClickListener { onStopPressed() }
@@ -104,51 +97,54 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         val statusView = TextView(context).apply {
             text = "正在听…"
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 14f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val detailView = TextView(context).apply {
             text = "说完停一下，最多 15 秒。"
-            setTextColor(Color.parseColor("#B9C6DA"))
-            textSize = 11f
-            maxLines = 2
+            setTextColor(Color.parseColor("#C3CFE2"))
+            textSize = 10f
+            maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(2), 0, 0)
+            setPadding(0, dp(1), 0, 0)
+            // 平时（正在听）收起，只有识别/执行/结果这类信息才占第二行。
+            visibility = View.GONE
+        }
+        val textColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(statusView)
+            addView(detailView)
         }
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setGravity(Gravity.CENTER_VERTICAL)
-            addView(avatar, LinearLayout.LayoutParams(dp(34), dp(34)))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(statusView)
-                addView(detailView)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
+            addView(avatar, LinearLayout.LayoutParams(dp(26), dp(26)))
+            addView(textColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             addView(close)
         }
         val levelBar = LevelBar(context)
 
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(10), dp(7), dp(10), dp(8))
             background = GradientDrawable().apply {
-                setCornerRadius(dp(24).toFloat())
+                setCornerRadius(dp(20).toFloat())
                 setGradientType(GradientDrawable.LINEAR_GRADIENT)
                 setOrientation(GradientDrawable.Orientation.TOP_BOTTOM)
-                // 上亮下暗的整块玻璃：中心实、边缘透，靠细边和高光收口。
-                setColors(intArrayOf(0xF0393F4E.toInt(), 0xF0202530.toInt(), 0xEB14171E.toInt()))
-                setStroke(dp(1), 0x40FFFFFF)
+                // 更通透的玻璃：上亮下暗，整体透明度降下来，不压字。
+                setColors(intArrayOf(0xD93C4354.toInt(), 0xCC222833.toInt(), 0xC0161A22.toInt()))
+                setStroke(dp(1), 0x33FFFFFF)
             }
             addView(row)
             addView(levelBar, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(4),
-            ).apply { topMargin = dp(10) })
+                dp(3),
+            ).apply { topMargin = dp(6) })
         }
 
         val params = WindowManager.LayoutParams(
-            dp(300),
+            dp(280),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -389,6 +385,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         this.phase = phase
         status?.text = text
         detail?.text = detailText
+        detail?.visibility = if (detailText.isBlank() || phase == "listening") View.GONE else View.VISIBLE
         stop?.text = when (phase) {
             "done", "error", "stopped", "learned", "fallback" -> "关闭"
             else -> "停止"
