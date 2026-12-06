@@ -19,6 +19,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.LinearGradient
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.PixelFormat
@@ -46,7 +47,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private var status: TextView? = null
     private var detail: TextView? = null
     private var stop: TextView? = null
-    private var bar: LevelBar? = null
+    private var bar: RainbowWave? = null
 
     private var recorder: WavRecorder? = null
     private val readySound = VoiceReadySound(service)
@@ -77,88 +78,69 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             return
         }
 
-        // 细胶囊条：小鲸鱼玻璃珠 + 单行状态 + 停止；说话/待命时只占一条，不挡内容。
-        val avatar = ImageView(context).apply {
-            setImageBitmap(beadBitmap(context))
-            scaleType = ImageView.ScaleType.FIT_CENTER
+        // 底部彩虹波动条：一行状态 + 会呼吸的彩虹波形；不占聊天区域。
+        val statusView = TextView(context).apply {
+            text = "正在听…"
+            setTextColor(Color.parseColor("#DCE6F5"))
+            textSize = 12f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val close = TextView(context).apply {
             text = "停止"
-            textSize = 11f
+            textSize = 10f
             setTextColor(Color.parseColor("#E6EFFF"))
-            setPadding(dp(9), dp(4), dp(9), dp(4))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
             background = GradientDrawable().apply {
-                setCornerRadius(dp(12).toFloat())
-                setColor(0x24FFFFFF)
-                setStroke(dp(1), 0x33FFFFFF)
+                setCornerRadius(dp(11).toFloat())
+                setColor(0x22FFFFFF)
+                setStroke(dp(1), 0x30FFFFFF)
             }
             setOnClickListener { onStopPressed() }
         }
-        val statusView = TextView(context).apply {
-            text = "正在听…"
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        val detailView = TextView(context).apply {
-            text = "说完停一下，最多 15 秒。"
-            setTextColor(Color.parseColor("#C3CFE2"))
-            textSize = 10f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(1), 0, 0)
-            // 平时（正在听）收起，只有识别/执行/结果这类信息才占第二行。
-            visibility = View.GONE
-        }
-        val textColumn = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(statusView)
-            addView(detailView)
-        }
-        val row = LinearLayout(context).apply {
+        val headRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setGravity(Gravity.CENTER_VERTICAL)
-            addView(avatar, LinearLayout.LayoutParams(dp(26), dp(26)))
-            addView(textColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+            addView(statusView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(close)
         }
-        val levelBar = LevelBar(context)
+        val wave = RainbowWave(context)
 
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(8))
+            setPadding(dp(14), dp(8), dp(10), dp(8))
             background = GradientDrawable().apply {
-                setCornerRadius(dp(20).toFloat())
+                setCornerRadius(dp(22).toFloat())
                 setGradientType(GradientDrawable.LINEAR_GRADIENT)
                 setOrientation(GradientDrawable.Orientation.TOP_BOTTOM)
-                // 更通透的玻璃：上亮下暗，整体透明度降下来，不压字。
-                setColors(intArrayOf(0xD93C4354.toInt(), 0xCC222833.toInt(), 0xC0161A22.toInt()))
-                setStroke(dp(1), 0x33FFFFFF)
+                // 通透的暗玻璃：波形是主角，底色只负责衬出虹彩。
+                setColors(intArrayOf(0xC2353B4A.toInt(), 0xB8222731.toInt(), 0xA8141820.toInt()))
+                setStroke(dp(1), 0x2EFFFFFF)
             }
-            addView(row)
-            addView(levelBar, LinearLayout.LayoutParams(
+            addView(headRow)
+            addView(wave, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(3),
-            ).apply { topMargin = dp(6) })
+                dp(30),
+            ).apply { topMargin = dp(4) })
         }
 
         val params = WindowManager.LayoutParams(
-            dp(280),
+            dp(300),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(80)
+            // 贴底放在手势条上方，像系统的小胶囊；聊天内容不被挡住。
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(30)
         }
-        // 入场：从上方轻轻落下来，带一点放大，别硬邦邦地出现。
+        // 入场：从底部浮上来，带一点放大，别硬邦邦地出现。
         panel.alpha = 0f
-        panel.scaleX = 0.92f
-        panel.scaleY = 0.92f
-        panel.translationY = -dp(14).toFloat()
+        panel.scaleX = 0.94f
+        panel.scaleY = 0.94f
+        panel.translationY = dp(18).toFloat()
         val added = runCatching { manager.addView(panel, params) }.isSuccess
         if (!added) {
             YoyoLog.write("S2", "addView failed")
@@ -177,7 +159,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         status = statusView
         detail = detailView
         stop = close
-        bar = levelBar
+        bar = wave
         YoyoVoiceChannel.attachPanel(this)
         YoyoLog.write("S2", "overlay shown")
         restart()
@@ -392,6 +374,9 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         }
         if (phase == "error") status?.setTextColor(Color.parseColor("#FF9B9B")) else status?.setTextColor(Color.WHITE)
         terminal = phase in TERMINAL_PHASES
+        // 波形跟着状态走：听/执行时呼吸，结束后停住压暗。
+        bar?.active = !terminal
+        if (terminal) bar?.level = 0f
         // The ready cue belongs to the listening moment only; once speech was taken or the
         // turn ended, a late knock would be confusing.
         if (phase != "listening") cancelReadyCue()
@@ -517,27 +502,84 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private fun dp(value: Int): Int =
         (value * service.resources.displayMetrics.density).toInt()
 
-    private class LevelBar(context: Context) : View(context) {
+    /** 底部彩虹波形：听的时候大幅跳动，执行时轻轻呼吸，结束后压暗。 */
+    private class RainbowWave(context: Context) : View(context) {
         var level = 0f
             set(value) {
                 field = value.coerceIn(0f, 1f)
                 invalidate()
             }
 
-        private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#33404E")
+        /** 正在听/执行时持续动画；结束后停住并压暗。 */
+        var active = false
+            set(value) {
+                if (field == value) return
+                field = value
+                if (value) startPulse() else stopPulse()
+                invalidate()
+            }
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            strokeCap = Paint.Cap.ROUND
         }
-        private val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#7EE0D0")
+        private val rainbow = LinearGradient(
+            0f, 0f, resources.displayMetrics.widthPixels.toFloat(), 0f,
+            intArrayOf(0xFFFF8A8A.toInt(), 0xFFFFD37E.toInt(), 0xFF9BE7A6.toInt(),
+                0xFF7ED0FF.toInt(), 0xFFC79BFF.toInt()),
+            null, Shader.TileMode.CLAMP,
+        )
+        private var t = 0f
+        private val pulse = object : Runnable {
+            override fun run() {
+                t += 0.075f
+                invalidate()
+                if (active) postDelayed(this, 33L)
+            }
+        }
+
+        private fun startPulse() {
+            removeCallbacks(pulse)
+            post(pulse)
+        }
+
+        private fun stopPulse() {
+            removeCallbacks(pulse)
+        }
+
+        override fun onDetachedFromWindow() {
+            removeCallbacks(pulse)
+            super.onDetachedFromWindow()
         }
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
-            val r = h / 2f
-            canvas.drawRoundRect(0f, 0f, w, h, r, r, bg)
-            if (level > 0f) canvas.drawRoundRect(0f, 0f, w * level, h, r, r, fg)
+            if (w <= 0f || h <= 0f) return
+            val bars = 26
+            val gap = dpLocal(2f)
+            val barW = ((w - gap * (bars - 1)) / bars).coerceAtLeast(dpLocal(2f))
+            val radius = barW / 2f
+            val cy = h / 2f
+            val idle = if (active) 0.16f + 0.10f * (0.5f + 0.5f * kotlin.math.sin(t * 0.9f)) else 0.10f
+            val energy = if (active) (0.25f + level * 0.75f) else level.coerceAtMost(0.35f)
+            val color = paint
+            color.shader = rainbow
+            if (!active) color.alpha = 90 else color.alpha = 235
+            var x = 0f
+            for (i in 0 until bars) {
+                val phase = t * 2.3f + i * 0.55f
+                val swing = 0.5f + 0.5f * kotlin.math.sin(phase) * kotlin.math.cos(phase * 0.37f)
+                val amp = h * (idle + energy * 0.42f * swing)
+                val half = (amp / 2f).coerceAtLeast(dpLocal(1.2f))
+                canvas.drawRoundRect(x, cy - half, x + barW, cy + half, radius, radius, color)
+                x += barW + gap
+            }
+            color.shader = null
         }
+
+        private fun dpLocal(v: Float): Float = v * resources.displayMetrics.density
     }
 
     companion object {
