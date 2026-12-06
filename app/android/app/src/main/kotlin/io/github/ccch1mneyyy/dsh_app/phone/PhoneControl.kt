@@ -1589,6 +1589,9 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             if (!active) peek()?.onWorkEnded()
         }
 
+        private const val WECHAT_WAKE_TIMEOUT_MS = 10 * 60 * 1000L
+        private const val WECHAT_RETURN_TIMEOUT_MS = 10_000L
+
         fun controlVoiceGlowChanged(active: Boolean) {
             if (voiceGlow == active) return
             voiceGlow = active

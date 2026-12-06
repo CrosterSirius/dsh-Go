@@ -100,7 +100,6 @@ class McpServer(
             ToolOutput("手机操控出错：${e.javaClass.simpleName}${e.message?.let { "：$it" } ?: ""}", isError = true)
         }
 
-    fun dispatch(line: String): Dispatch {
     fun dispatch(line: String, onToolsList: (() -> Unit)? = null): Dispatch {
 
         if (line.isBlank()) return Dispatch.None

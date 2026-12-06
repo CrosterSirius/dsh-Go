@@ -404,8 +404,10 @@ class PhoneCore(
             return ToolOutput("没有这个手机工具：$name。可用：${PhoneToolCatalog.names.joinToString("、")}", isError = true)
         }
         if (!env.enabled()) {
-            // l10n:keep agent tool result
-            return ToolOutput("手机操控已在 DSH 设置里关闭。请用户在 设置 → 手机操控 里打开后重启引擎。", isError = true)
+            val message = "手机操控已在 DSH 设置里关闭。请用户在 设置 → 手机操控 里打开后重启引擎。"
+            return if (name == PhoneToolCatalog.WECHAT_SEND)
+                ToolOutput(Json.write(WechatSendResult.invalid(message).toMap()), isError = true)
+            else ToolOutput(message, isError = true) // l10n:keep agent tool result
         }
         return null
     }
@@ -596,8 +598,12 @@ class PhoneCore(
             append(visible.text)
             visible.screen?.let { if (visible.text.isNotEmpty()) append("\n\n"); append(it.text) }
         }
+        // 微信盲发对外契约是 JSON：超时/停止/内部异常等通用错误也包成 ok:false + failure。
+        val shapedText = if (name == PhoneToolCatalog.WECHAT_SEND && visible.error && !text.trimStart().startsWith("{")) {
+            Json.write(WechatSendResult.invalid(text).toMap())
+        } else text
         val image = visible.screen?.image
-        return ToolOutput(text, visible.error, image, if (image != null) visible.screen.imageMime else null).also {
+        return ToolOutput(shapedText, visible.error, image, if (image != null) visible.screen.imageMime else null).also {
             if (debugProbeDiagnostics && !visible.error && owner != null && ownerCurrent) visible.screen?.takeUnless { shown -> shown.hidden }?.let { shown ->
                 if (safety.checkReadSources(env.policies(), shown.readPackages + listOfNotNull(shown.packageName)) == null)
                     it.probeFacts = PhoneProbeFacts(shown.id, shown.packageName, shown.secure, shown.poorTree, shown.text, shown.ocrPublication != null, visible.probeCollection)
@@ -716,6 +722,7 @@ class PhoneCore(
                 PhoneToolCatalog.CALENDAR_LIST -> calendarList(a, owner)
                 PhoneToolCatalog.NOTIFY -> notify(a, owner)
                 PhoneToolCatalog.CLIPBOARD -> clipboard(a, owner)
+                PhoneToolCatalog.WECHAT_SEND -> wechatSend(a, scope, owner)
                 PhoneToolCatalog.SCREEN -> screen(a, owner)
                 PhoneToolCatalog.COLLECT -> if (call.runtimePlan != null) runPlan(call, scope, owner, deadline, deadlineElapsedMs, legacy = true, progress = progress) else collect(a, owner, deadline = deadline)
                 FOCUS_TEXT -> focusText(a, scope, owner)
@@ -1784,6 +1791,17 @@ class PhoneCore(
                 if (env.isLocked()) return Either.Left(Out(
                     Json.write(PhoneAndroidShell.failure("locked")), error = true))
             }
+            PhoneToolCatalog.WECHAT_SEND -> {
+                if (WechatSendRequest.parse(a) == null) return Either.Left(Out(
+                    Json.write(WechatSendResult.invalid(
+                        "参数不对：需要 name、text，pinyin 可选且只能是小写字母/数字，" +
+                            "confirm 为 never/voice/always，display 为 foreground/background/auto。",
+                    ).toMap()),
+                    error = true))
+                if (env.isLocked()) return Either.Left(Out(
+                    Json.write(WechatSendResult.invalid("手机锁着屏，微信盲发未执行。").toMap()),
+                    error = true, decision = "refused:locked"))
+            }
             PhoneToolCatalog.OPEN -> {
                 val appQ = a.str("app")
                 val url = a.str("url")
@@ -2155,6 +2173,346 @@ class PhoneCore(
         return Out(r.message, error = !r.ok, summary = ui.get("phone_log_clipboard_read", "读剪贴板"), decision = if (r.ok) "ok" else "failed") // l10n:keep test default
     }
 
+    // ── WeChat send ────────────────────────────────────────────────────────────────
+
+    /**
+     * 微信盲发不走通用 SafetyGate：对象名核对（和必要的语音确认）就是本次发送的确认。
+     * 前台走 Android Shell；后台屏走现有 BackgroundControl 驱动，失败按 display 回退或失败关闭。
+     */
+    private fun wechatSend(a: Args, scope: SerialWorker.Scope, owner: PhoneTasks.Owner): Out {
+        val summary = ui.get("phone_log_wechat_send", "微信盲发")
+        val request = WechatSendRequest.parse(a) ?: return Out(
+            Json.write(WechatSendResult.invalid(
+                "参数不对：需要 name、text，pinyin 可选且只能是小写字母/数字，" +
+                    "confirm 为 never/voice/always，display 为 foreground/background/auto。",
+            ).toMap()),
+            error = true, summary = summary, decision = "invalidArguments",
+        )
+        if (!current(owner)) return stoppedOut(summary)
+        if (env.isLocked()) return Out(
+            Json.write(WechatSendResult.invalid("手机锁着屏，微信盲发未执行。").toMap()),
+            error = true, summary = summary, decision = "refused:locked")
+        skillTrace.markIncomplete(owner, PhoneTaskTrace.Gap.UNCERTAIN_RESULT)
+        say(owner, ui.get("phone_wechat_sending", "DSH 正在发微信 · %1\$s", request.name)) // l10n:keep test default
+
+        // 后台屏坐标/尺寸只在本调用内保存；OCR 行来自后台屏的本地文字，不发布给模型。
+        var backgroundDriver: PhoneDriver? = null
+        var backgroundWidth = 0
+        var backgroundHeight = 0
+        // 只有 admission 真正包含了后台屏（且准备没有失败）才允许 auto 选后台；避免执行时
+        // 状态变化后在无后台租约的情况下直接创建后台驱动。
+        // 1.7.58 起微信盲发固定走前台：不再为发送租用后台屏（Android 17+Shizuku 会卡准备阶段）。
+        val backgroundAllowed = false
+
+        fun driver(): PhoneDriver? = env.driver(PhoneScreen.MAIN, owner)
+
+        fun observe(detail: Boolean, image: Boolean): ScreenSnapshot? {
+            val d = driver() ?: return null
+            return try {
+                d.observe(detail, image)
+            } catch (e: InterruptedException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun backgroundSize(text: String, image: ByteArray? = null): Pair<Int, Int> {
+            // The 不打扰 display is created at the fixed portrait preset 720×1600; when the
+            // reply omits pixels and PNG both, that preset is still the truthful frame.
+            val size = WechatBackgroundOcr.size(text) ?: WechatBackgroundOcr.imageSize(image)
+                ?: (720 to 1600)
+            return size
+        }
+
+        fun failure(reason: String, sent: Boolean = false) = WechatBackgroundSend(false, sent, reason)
+
+        fun chatting(d: PhoneDriver): Boolean =
+            d.wechatActivity()?.contains(WechatSend.CHATTING_UI) == true
+
+        // 微信首页 LauncherUI 或已打开的搜索页；聊天页必须先返回，其他页面不盲点。
+        fun homeOrSearch(activity: String): Boolean =
+            activity.contains("LauncherUI") || activity.contains("SearchUI") || activity.contains("FTS")
+
+        val host = object : WechatSend.Host {
+            override fun shell(command: String, timeoutMs: Long): WechatShellResult =
+                WechatSend.shellResult(
+                    PhoneAndroidShell.run(PhoneAndroidShell.Request(command, timeoutMs), owner, tasks, scope,
+                        env.androidShell(), env::enabled, env::isLocked, env::gate, ui,
+                        { env.policies().confirmMode == ConfirmMode.ALWAYS }),
+                )
+
+            override fun readOcr(): WechatOcrFrame = env.wechatOcr()
+            override fun copyToClipboard(text: String): Boolean = env.system().clipboardSet(text).ok
+            override fun voice(): WechatVoice = env.wechatVoice()
+            override fun isCurrent(): Boolean = current(owner) && !tasks.isPaused
+
+            override fun backgroundAvailable(): Boolean = backgroundAllowed
+
+            override fun backgroundOpen(): String? {
+                val d = driver() ?: return env.backgroundUnavailable()
+                val available = try {
+                    d.availability()
+                } catch (e: InterruptedException) {
+                    throw e
+                } catch (_: Exception) {
+                    Availability(false, null)
+                }
+                if (!available.ok) return available.reason ?: "后台屏现在不可用"
+                val app = env.system().apps().firstOrNull { it.packageName == WechatSend.WECHAT_PACKAGE }
+                    ?: return "没找到微信（${WechatSend.WECHAT_PACKAGE}）"
+                val opened = d.open(app.identity)
+                return if (opened.ok) null else opened.message
+            }
+
+            override fun backgroundSearch(pinyin: String): String? {
+                val d = driver() ?: return "后台屏未就绪"
+                var snap = observe(detail = true, image = true) ?: return "后台屏读屏失败"
+                if (snap.secure) return "后台屏是受保护页面，未操作"
+                if (snap.packageName != WechatSend.WECHAT_PACKAGE) return "后台屏前台不是微信"
+                // 微信可能停在上次聊天页；只做有限次返回，仍不是首页/搜索页就失败，
+                // 不把搜索词和消息打进当前聊天。
+                if (chatting(d)) {
+                    // 键盘弹起时第一次返回只收键盘；最多两次，仍停在聊天页就失败关闭。
+                    val maxBacks = if (snap.text.contains("键盘弹出")) 2 else 1
+                    var backs = 0
+                    while (chatting(d) && backs < maxBacks) {
+                        val back = d.wechatKey(WechatBackgroundKey.BACK)
+                        if (!back.ok) return "微信停在聊天页，返回失败：${back.message}"
+                        env.sleep(500)
+                        snap = observe(detail = true, image = true) ?: return "后台屏读屏失败"
+                        if (snap.secure) return "后台屏是受保护页面，未操作"
+                        if (snap.packageName != WechatSend.WECHAT_PACKAGE) return "后台屏前台不是微信"
+                        backs++
+                    }
+                }
+                val activity = d.wechatActivity() ?: return "后台屏微信顶层页面未知，未操作"
+                if (!homeOrSearch(activity))
+                    return "后台屏微信不在首页/搜索页（$activity），未操作"
+                val size = backgroundSize(snap.text) ?: return "后台屏没有返回竖屏截图尺寸"
+                backgroundWidth = size.first
+                backgroundHeight = size.second
+                val searchOpen = activity.contains("Search") || activity.contains("FTS")
+                if (!searchOpen) {
+                    // Coordinate injection needs a frame that carries its one-shot
+                    // credential. Some frames come back without it (window/frame
+                    // conditions); take a fresh one before tapping instead of failing.
+                    var frames = 0
+                    while (!snap.text.contains("截图坐标范围") && frames < 3) {
+                        env.sleep(800)
+                        val fresh = observe(detail = true, image = true) ?: break
+                        if (fresh.secure || fresh.packageName != WechatSend.WECHAT_PACKAGE) break
+                        val freshSize = backgroundSize(fresh.text, fresh.image)
+                        backgroundWidth = freshSize.first
+                        backgroundHeight = freshSize.second
+                        snap = fresh
+                        frames++
+                    }
+                    if (!snap.text.contains("截图坐标范围"))
+                        return "后台屏这一帧没有可用坐标凭据；请先 screen(image:true, background:true) 再发送"
+                    // The background display's WeChat has no status bar: the search
+                    // icon sits higher and slightly left of the main-screen spot.
+                    val point = WechatOcrScale.toScreen(795, 94, backgroundWidth, backgroundHeight)
+                        ?: return "后台屏截图尺寸不可用"
+                    d.acceptVisualObservation(snap.id)
+                    val tapped = d.perform(PhoneAction.TapXY(snap.id, point.first, point.second))
+                    if (!tapped.ok) return tapped.message
+                    env.sleep(1_000)
+                }
+                val moved = d.wechatKey(WechatBackgroundKey.MOVE_END)
+                if (!moved.ok) return moved.message
+                repeat(40) {
+                    val cleared = d.wechatKey(WechatBackgroundKey.DELETE)
+                    if (!cleared.ok) return cleared.message
+                }
+                if (!env.system().clipboardSet(pinyin).ok) return "写剪贴板失败"
+                var paste = d.wechatKey(WechatBackgroundKey.PASTE)
+                if (!paste.ok) return paste.message
+                env.sleep(2_000)
+                // The background WeChat loses the clipboard paste sometimes; a search page
+                // still showing only its placeholder would then match nothing.
+                val typed = observe(detail = true, image = false)?.text.orEmpty()
+                if (!typed.contains(pinyin.take(4), ignoreCase = true)) {
+                    io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                        "WECHAT", "search text missing after paste; retry once",
+                    )
+                    if (!env.system().clipboardSet(pinyin).ok) return "写剪贴板失败"
+                    paste = d.wechatKey(WechatBackgroundKey.PASTE)
+                    if (!paste.ok) return paste.message
+                    env.sleep(2_000)
+                    val again = observe(detail = true, image = false)?.text.orEmpty()
+                    if (!again.contains(pinyin.take(4), ignoreCase = true))
+                        return "后台屏搜索词没有输入成功（可能未获得焦点），未发送"
+                }
+                return null
+            }
+
+            override fun backgroundOcr(): WechatOcrFrame {
+                val d = driver() ?: return WechatOcrFrame.Unavailable("后台屏未就绪")
+                val snap = observe(detail = true, image = false)
+                    ?: return WechatOcrFrame.Unavailable("后台屏读屏失败")
+                if (snap.secure) return WechatOcrFrame.Unavailable("后台屏是受保护页面")
+                if (snap.packageName != WechatSend.WECHAT_PACKAGE)
+                    return WechatOcrFrame.Unavailable("后台屏前台不是微信")
+                if (chatting(d)) return WechatOcrFrame.Unavailable("后台屏微信停在聊天页")
+                val activity = d.wechatActivity()
+                    ?: return WechatOcrFrame.Unavailable("后台屏微信顶层页面未知")
+                if (!homeOrSearch(activity))
+                    return WechatOcrFrame.Unavailable("后台屏微信不在首页/搜索页")
+                val size = backgroundSize(snap.text, snap.image)
+                backgroundWidth = size.first
+                backgroundHeight = size.second
+                return WechatBackgroundOcr.frame(snap.text)
+            }
+
+            override fun backgroundSend(text: String, expected: WechatPick): WechatBackgroundSend {
+                if (text.isBlank()) return failure("消息为空，未发送")
+                val d = driver() ?: return failure("后台屏未就绪")
+                var snap = observe(detail = true, image = true) ?: return failure("后台屏读屏失败")
+                if (snap.secure) return failure("后台屏是受保护页面，未发送")
+                if (snap.packageName != WechatSend.WECHAT_PACKAGE) return failure("后台屏前台不是微信")
+                if (chatting(d)) return failure("后台屏微信停在聊天页，未发送")
+                val activity = d.wechatActivity() ?: return failure("后台屏微信顶层页面未知，未发送")
+                if (!homeOrSearch(activity)) return failure("后台屏微信不在首页/搜索页，未发送")
+                val size = backgroundSize(snap.text, snap.image)
+                backgroundWidth = size.first
+                backgroundHeight = size.second
+                // Results can lag the paste; look a few times before failing closed.
+                var match: WechatOcrLine? = null
+                for (attempt in 1..5) {
+                    val frame = WechatOcrScale.toBaseline(WechatBackgroundOcr.frame(snap.text))
+                    val lines = (frame as? WechatOcrFrame.Lines)?.lines.orEmpty()
+                    match = lines
+                        .filter { line ->
+                            // Any row below the search field can be the contact; the
+                            // visible「搜索」row above it simply won't match the name.
+                            line.top >= 250 &&
+                                WechatName.equivalent(WechatName.normalize(line.text), expected.normalized)
+                        }
+                        .minByOrNull { it.top }
+                    if (match != null) break
+                    if (attempt < 5) {
+                        env.sleep(1_200)
+                        val again = observe(detail = true, image = true) ?: break
+                        if (again.secure || again.packageName != WechatSend.WECHAT_PACKAGE) break
+                        val againSize = backgroundSize(again.text, again.image)
+                        backgroundWidth = againSize.first
+                        backgroundHeight = againSize.second
+                        snap = again
+                    }
+                }
+                val chosen = match ?: run {
+                    // Leave the exact frame behind: diagnosing an OCR/search miss needs it.
+                    io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.writeData(
+                        "wechat-last-frame.txt",
+                        "search=${expected.normalized}\n----\n${snap.text}",
+                    )
+                    return failure("后台屏搜索结果里没有「${WechatSend.clip(expected.text, 40)}」，未发送")
+                }
+                val resultPoint = WechatOcrScale.toScreen(
+                    (chosen.left + chosen.right) / 2, (chosen.top + chosen.bottom) / 2,
+                    backgroundWidth, backgroundHeight,
+                ) ?: return failure("后台屏截图尺寸不可用")
+                d.acceptVisualObservation(snap.id)
+                val opened = d.perform(PhoneAction.TapXY(snap.id, resultPoint.first, resultPoint.second))
+                if (!opened.ok) return failure(opened.message)
+                env.sleep(2_000)
+
+                observe(detail = false, image = false)
+                if (!chatting(d)) return failure("点击第一项后没有进入聊天页；未输入、未发送")
+
+                val input = observe(detail = true, image = true) ?: return failure("后台屏读屏失败")
+                if (input.secure) return failure("聊天页是受保护页面，未输入")
+                if (input.packageName != WechatSend.WECHAT_PACKAGE) return failure("后台屏前台不是微信")
+                val inputPoint = WechatOcrScale.toScreen(540, 2237, backgroundWidth, backgroundHeight)
+                    ?: return failure("后台屏截图尺寸不可用")
+                d.acceptVisualObservation(input.id)
+                val focused = d.perform(PhoneAction.TapXY(input.id, inputPoint.first, inputPoint.second))
+                if (!focused.ok) return failure(focused.message)
+                env.sleep(1_000)
+                if (!chatting(d)) return failure("聊天页已变化，未输入、未发送")
+
+                val paste = d.wechatKey(WechatBackgroundKey.PASTE)
+                if (!paste.ok) return failure("粘贴失败：${paste.message}")
+                env.sleep(1_000)
+                if (!chatting(d)) return failure("聊天页已变化，未按发送")
+                val enter = d.wechatKey(WechatBackgroundKey.ENTER)
+                if (!enter.ok) return failure("发送键失败：${enter.message}；消息可能已发出，请人工核对", sent = true)
+                env.sleep(3_000)
+                val after = observe(detail = false, image = false)
+                if (after?.secure == true)
+                    return failure("发送后聊天页受保护，结果未确认；消息可能已发出，请人工核对", sent = true)
+                if (!chatting(d))
+                    return failure("已按发送，但后台屏 3 秒内未确认 ChattingUI；消息可能已发出，请人工核对", sent = true)
+                return WechatBackgroundSend(true, true, null, chattingConfirmed = true)
+            }
+
+            override fun foregroundBegin(): Boolean = env.wechatWakeBegin()
+            override fun foregroundEnd() = env.wechatWakeEnd()
+            override fun returnToDsh(): Boolean = env.wechatReturnToForeground()
+        }
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.writeData(
+            "wechat-last.json",
+            Json.write(mapOf("phase" to "started", "name" to request.name, "display" to request.display.name)),
+        )
+        // 不打扰后台屏里的微信会自己结束界面（进程仍在）。只在本次后台发送期间
+        // 每 2 秒检查一次，被结束就在后台屏重新拉起，完成即停。
+        val watchdogRun = java.util.concurrent.atomic.AtomicBoolean(true)
+        val watchdog = if (backgroundAllowed && request.display == WechatDisplay.BACKGROUND) {
+            Thread({
+                while (watchdogRun.get()) {
+                    try {
+                        Thread.sleep(2_000)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    if (!watchdogRun.get()) break
+                    try {
+                        val d = backgroundDriver ?: continue
+                        if (d.wechatActivity() == null) {
+                            val app = env.system().apps()
+                                .firstOrNull { it.packageName == WechatSend.WECHAT_PACKAGE } ?: continue
+                            if (d.open(app.identity).ok) {
+                                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                                    "WECHAT", "watchdog reopened wechat in background display",
+                                )
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // Watchdog is best effort; the send path reports its own failures.
+                    }
+                }
+            }, "wechat-bg-watchdog").apply { isDaemon = true; start() }
+        } else null
+
+
+        val result = try {
+            WechatSend(host).run(request)
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (e: Exception) {
+            // 任何平台异常都转成结构化失败；已经按过发送时无法撤销，提示人工核对。
+            return Out(Json.write(WechatSendResult.invalid(
+                "微信盲发内部错误（${e.javaClass.simpleName}）；如已按发送请人工核对，未自动重试。",
+            ).toMap()), error = true, summary = summary, decision = "error")
+        } finally {
+            watchdogRun.set(false)
+            watchdog?.interrupt()
+        }
+        // The phone answer can be lost for a slow background send; keep it on disk.
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.writeData(
+            "wechat-last.json", Json.write(result.toMap()),
+        )
+        if (!current(owner)) {
+            val stoppedReason = result.failure?.let { "$it；任务已停止" }
+                ?: if (result.sent) "任务已停止；已按发送，结果未确认" else "任务已停止，未发送"
+            return Out(Json.write(result.copy(ok = false, failure = stoppedReason).toMap()),
+                error = true, summary = summary, decision = "stopped")
+        }
+        return Out(Json.write(result.toMap()), error = !result.ok, summary = summary,
+            decision = if (result.ok) "ok" else "failed")
+    }
+
     // ── Screens ─────────────────────────────────────────────────────────────────────
 
     private fun unavailable(screen: PhoneScreen): String = when (screen) {
@@ -2208,6 +2566,8 @@ class PhoneCore(
             PhoneToolCatalog.SCREEN -> Either.Right(listOf(if (a.bool("background") == true) PhoneScreen.BACKGROUND else PhoneScreen.MAIN))
             // Arbitrary system commands take the main/global unknown-app lease, without reading a screen.
             PhoneToolCatalog.INTENT, PhoneToolCatalog.ANDROID_SHELL -> Either.Right(listOf(PhoneScreen.MAIN))
+            // 微信盲发固定走前台；不租后台屏。
+            PhoneToolCatalog.WECHAT_SEND -> Either.Right(listOf(PhoneScreen.MAIN))
             PhoneToolCatalog.HANDOFF -> Either.Right(if (lastScreen == PhoneScreen.BACKGROUND)
                 listOf(PhoneScreen.MAIN, PhoneScreen.BACKGROUND) else listOf(PhoneScreen.MAIN))
             PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE, PhoneToolCatalog.SCROLL, PhoneToolCatalog.TAP_XY,
