@@ -19,6 +19,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.LinearGradient
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -509,7 +510,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private fun dp(value: Int): Int =
         (value * service.resources.displayMetrics.density).toInt()
 
-    /** 底部彩虹波形：听的时候大幅跳动，执行时轻轻呼吸，结束后压暗。 */
+    /** 底部彩虹波浪条：三条错峰的波浪流动，听的时候起伏大，执行时轻轻呼吸，结束后压暗。 */
     private class RainbowWave(context: Context) : View(context) {
         var level = 0f
             set(value) {
@@ -517,7 +518,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
                 invalidate()
             }
 
-        /** 正在听/执行时持续动画；结束后停住并压暗。 */
+        /** 正在听/执行时持续流动；结束后停住并压暗。 */
         var active = false
             set(value) {
                 if (field == value) return
@@ -526,24 +527,29 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
                 invalidate()
             }
 
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val rainbow = LinearGradient(
-            0f, 0f, resources.displayMetrics.widthPixels.toFloat(), 0f,
-            intArrayOf(0xFFFF8A8A.toInt(), 0xFFFFD37E.toInt(), 0xFF9BE7A6.toInt(),
-                0xFF7ED0FF.toInt(), 0xFFC79BFF.toInt()),
-            null, Shader.TileMode.CLAMP,
+        private val rainbowColors = intArrayOf(
+            0xFFFF7A8A.toInt(), 0xFFFFC96E.toInt(), 0xFF8FE89A.toInt(),
+            0xFF6FC8FF.toInt(), 0xFFB79BFF.toInt(), 0xFFFF7A8A.toInt(),
         )
+        private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val path = Path()
         private var t = 0f
         private val pulse = object : Runnable {
             override fun run() {
-                t += 0.075f
+                t += 0.09f
                 invalidate()
                 if (active) postDelayed(this, 33L)
             }
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            // 彩虹按控件宽度铺满，波浪线本身就是虹彩。
+            wavePaint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, rainbowColors, null, Shader.TileMode.CLAMP)
         }
 
         private fun startPulse() {
@@ -564,29 +570,36 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            val bars = 26
-            val gap = dpLocal(2f)
-            val barW = ((w - gap * (bars - 1)) / bars).coerceAtLeast(dpLocal(2f))
-            val radius = barW / 2f
             val cy = h / 2f
-            val idle = if (active) 0.16f + 0.10f * (0.5f + 0.5f * kotlin.math.sin(t * 0.9f)) else 0.10f
-            val energy = if (active) (0.25f + level * 0.75f) else level.coerceAtMost(0.35f)
-            val color = paint
-            color.shader = rainbow
-            if (!active) color.alpha = 90 else color.alpha = 235
-            var x = 0f
-            for (i in 0 until bars) {
-                val phase = t * 2.3f + i * 0.55f
-                val swing = 0.5f + 0.5f * kotlin.math.sin(phase) * kotlin.math.cos(phase * 0.37f)
-                val amp = h * (idle + energy * 0.42f * swing)
-                val half = (amp / 2f).coerceAtLeast(dpLocal(1.2f))
-                canvas.drawRoundRect(x, cy - half, x + barW, cy + half, radius, radius, color)
-                x += barW + gap
+            // 让彩虹渐变横跨整个宽度（shader 的局部坐标被缩放到控件宽度）。
+            canvas.save()
+            canvas.translate(0f, 0f)
+            val density = resources.displayMetrics.density
+            val energy = if (active) (0.35f + level * 0.65f) else level.coerceAtMost(0.3f) * 0.5f
+            val baseAmp = h * (0.16f + 0.30f * energy)
+            val strokes = floatArrayOf(2.8f, 2.2f, 1.6f)
+            val speeds = floatArrayOf(1.0f, -1.35f, 0.7f)
+            val offsets = floatArrayOf(0f, 1.7f, 3.1f)
+            val alphas = intArrayOf(if (active) 235 else 110, if (active) 170 else 80, if (active) 120 else 55)
+            for (i in 0 until 3) {
+                wavePaint.strokeWidth = strokes[i] * density
+                wavePaint.alpha = alphas[i]
+                val amp = baseAmp * (1f - i * 0.22f)
+                val freq = 2.0f + i * 0.55f
+                path.reset()
+                var x = 0f
+                val step = w / 72f
+                var first = true
+                while (x <= w + step) {
+                    val taper = kotlin.math.sin((x / w) * Math.PI.toFloat()).coerceAtLeast(0.15f)
+                    val y = cy + kotlin.math.sin((x / w) * freq * 2f * Math.PI.toFloat() + t * speeds[i] + offsets[i]) * amp * taper * 0.85f
+                    if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y)
+                    x += step
+                }
+                canvas.drawPath(path, wavePaint)
             }
-            color.shader = null
+            canvas.restore()
         }
-
-        private fun dpLocal(v: Float): Float = v * resources.displayMetrics.density
     }
 
     companion object {
