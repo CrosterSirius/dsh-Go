@@ -690,6 +690,32 @@ class _YoyoAsrError implements Exception {
 
   final _LocalAsrFailure? local;
   final Object cloud;
+  /// 通知确认用：录一小段，然后用本机离线模型识别。
+  /// 不走系统 SpeechRecognizer（依赖厂商云端，网络差时直接“网络连接失败”）。
+  Future<String?> listenForConfirmation({Duration window = const Duration(seconds: 5)}) async {
+    final bridge = MethodChannelVoiceBridge();
+    try {
+      await bridge.startRecorder(maxSeconds: window.inSeconds.clamp(2, 30));
+      await Future<void>.delayed(window - const Duration(milliseconds: 400));
+      final wav = await bridge.stop();
+      if (wav == null || wav.isEmpty) {
+        _log('confirm: no wav');
+        return null;
+      }
+      final result = await _transcribeLocal(wav);
+      _log('confirm: text=${result.text}');
+      return result.text;
+    } on Object catch (e) {
+      _log('confirm error: $e');
+      try {
+        await bridge.cancel();
+      } on Object {
+        // 已经停了。
+      }
+      return null;
+    }
+  }
+
 }
 
 final yoyoVoiceServiceProvider = Provider<YoyoVoiceService>((ref) {

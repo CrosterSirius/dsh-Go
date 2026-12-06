@@ -13,6 +13,7 @@ import '../state/connection_state.dart';
 import '../state/sessions_state.dart' show voiceAssistantSessionId;
 import '../ui/chat/voice/voice_bridge.dart';
 import '../voice_recipe/voice_assistant_tts.dart';
+import '../voice_recipe/yoyo_voice_service.dart';
 
 /// 通知主动反应开关（默认开）。
 const notificationWatchEnabledPrefKey = 'notificationWatchEnabled';
@@ -174,56 +175,17 @@ class NotificationWatcher {
     await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
     // 提示音本身 1 秒多，等它放完再开麦，别把提示音录进去。
     await Future<void>.delayed(const Duration(milliseconds: 1200));
-    final bridge = MethodChannelVoiceBridge();
-    final spoken = StringBuffer();
-    final done = Completer<void>();
-    StreamSubscription<VoiceEvent>? sub;
-    Timer? timer;
+    // 用本机离线识别（录一段 → SenseVoice），不依赖系统云端识别：
+    // 厂商识别服务网络不通时会直接报“语音识别网络连接失败”。
+    await _log('confirm listen begin');
+    String? heardRaw;
     try {
-      var events = 0;
-      sub = bridge.events.listen((event) {
-        events++;
-        switch (event) {
-          case VoicePartial(:final text):
-            _log('voice partial=${text.length}');
-            spoken
-              ..clear()
-              ..write(text);
-          case VoiceFinal(:final text):
-            _log('voice final=${text.length}');
-            spoken
-              ..clear()
-              ..write(text);
-            if (!done.isCompleted) done.complete();
-          case VoiceError():
-            _log('voice error event');
-            if (!done.isCompleted) done.complete();
-          case VoiceEnd():
-            _log('voice end event events=$events');
-            if (!done.isCompleted) done.complete();
-          default:
-            break;
-        }
-      });
-      try {
-        await bridge.startRecognizer(language: 'zh-CN');
-      } on Object catch (e) {
-        await _log('recognizer start error: $e');
-        return;
-      }
-      timer = Timer(const Duration(seconds: 7), () {
-        if (!done.isCompleted) done.complete();
-      });
-      await done.future;
+      heardRaw = await _ref.read(yoyoVoiceServiceProvider).listenForConfirmation();
     } on Object catch (e) {
-      await _log('voice turn error: $e');
-      return;
-    } finally {
-      timer?.cancel();
-      unawaited(sub?.cancel());
-      unawaited(bridge.stop().catchError((_) => null));
+      await _log('confirm listen error: $e');
+      heardRaw = null;
     }
-    final heard = spoken.toString().trim();
+    final heard = (heardRaw ?? '').trim();
     await _log('heard="${heard.length > 40 ? '${heard.substring(0, 40)}…' : heard}"');
     if (heard.isEmpty) {
       await _log('no speech heard');
