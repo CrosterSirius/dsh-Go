@@ -67,7 +67,7 @@ class PhoneGatewayServerTest {
             val (status, body) = call(gateway.port!!, "POST", body = rpc(2, "tools/list"))
             assertEquals(200, status)
             val tools = (bodyOf(body)["result"] as Map<*, *>)["tools"] as List<*>
-            assertEquals(16, tools.size)
+            assertEquals(19, tools.size)
             val names = tools.map { (it as Map<*, *>)["name"] }
             assertEquals(PhoneToolCatalog.tools.map { it.name }.toSet(), names.toSet())
         } finally {
