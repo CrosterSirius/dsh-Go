@@ -203,34 +203,14 @@ class VoiceAssistantTts {
     final first = !_streamStarted;
     _streamStarted = true;
     final id = 'va-${DateTime.now().microsecondsSinceEpoch}';
-    final done = Completer<void>();
-    StreamSubscription<CompanionVoiceEvent>? sub;
-    sub = _voice.events.listen((event) {
-      if (event.id != id) return;
-      switch (event.type) {
-        case CompanionVoiceEventType.done:
-        case CompanionVoiceEventType.stopped:
-        case CompanionVoiceEventType.error:
-        case CompanionVoiceEventType.fallback:
-          if (!done.isCompleted) done.complete();
-        default:
-          break;
-      }
-    });
-    final started = await _voice.speak(id, text, flush: first);
-    if (!started) {
-      await sub.cancel();
-      return;
-    }
-    // 系统 TTS 的 speak() 只是排队就返回；这里等它真的念完，
-    // 否则后面的提示音/开麦会打断播报（只听到“叮”没听到内容）。
-    final estimateMs = 600 + text.runes.length * 150;
-    try {
-      await done.future.timeout(Duration(milliseconds: estimateMs.clamp(1500, 30_000)));
-    } on TimeoutException {
-      // 引擎没回报完成：按最大时长兜底，别让整条通知链路卡死。
-    } finally {
-      await sub.cancel();
+    // 用原生 speakAwait：引擎真正念完（或失败/被停）才返回，避免提示音提前打断播报。
+    final estimateMs = 900 + text.runes.length * 260;
+    final finished = await _voice
+        .speakAwait(id, text, flush: first)
+        .timeout(Duration(milliseconds: estimateMs.clamp(2000, 45_000)), onTimeout: () => false);
+    if (!finished) {
+      // 没等到完成事件也不能立刻往下走：按字数估一个安全的收尾等待。
+      await Future<void>.delayed(Duration(milliseconds: (text.runes.length * 110).clamp(200, 6000)));
     }
   }
 }

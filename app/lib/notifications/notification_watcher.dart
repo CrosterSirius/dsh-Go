@@ -40,6 +40,8 @@ class NotificationWatcher {
   Timer? _timer;
   int _since = DateTime.now().millisecondsSinceEpoch;
   DateTime? _lastForward;
+  String _recentContent = '';
+  DateTime? _recentContentAt;
   bool _ticking = false;
 
   /// 写诊断日志到原生 dsh-yoyo.log，用来查播报链路（不打扰用户）。
@@ -92,6 +94,17 @@ class NotificationWatcher {
         final key = '$ts|$pkg|$title|$text';
         if (!_seen.add(key)) continue;
         if (_seen.length > 800) _seen.clear();
+        // 同一条通知常被系统重发（时间戳不同），按内容去重，避免同一条播报两遍。
+        final contentKey = '$app|$title|$text';
+        final recentAt = _recentContentAt;
+        if (contentKey == _recentContent &&
+            recentAt != null &&
+            DateTime.now().difference(recentAt) < const Duration(seconds: 20)) {
+          await _log('skip duplicate');
+          continue;
+        }
+        _recentContent = contentKey;
+        _recentContentAt = DateTime.now();
         final app = switch (pkg) {
           'com.tencent.mm' => '微信',
           'com.tencent.mobileqq' => 'QQ',
@@ -203,7 +216,11 @@ class NotificationWatcher {
       unawaited(bridge.stop().catchError((_) => null));
     }
     final heard = spoken.toString().trim();
-    if (heard.isEmpty) return;
+    await _log('heard="${heard.length > 40 ? '${heard.substring(0, 40)}…' : heard}"');
+    if (heard.isEmpty) {
+      await _log('no speech heard');
+      return;
+    }
     if (RegExp(r'不发|算了|不用回').hasMatch(heard)) {
       unawaited(VoiceAssistantTts.speakReply('好，不发。'));
       return;
@@ -222,6 +239,9 @@ class NotificationWatcher {
       unawaited(VoiceAssistantTts.speakReply('没听清，先没发。'));
       return;
     }
+    // 让老板听到反馈：正在发送 → 执行 → 已发送/没发成。
+    unawaited(VoiceAssistantTts.speakReply('正在发送。'));
+    await _log('wechat_send begin outgoing=${outgoing.length}');
     try {
       final channel = const MethodChannel('dsh/yoyo_voice');
       final result = await channel.invokeMapMethod<String, Object?>('runTool', {
@@ -229,8 +249,10 @@ class NotificationWatcher {
         'args': {'name': contact, 'text': outgoing, 'confirm': 'never', 'display': 'foreground'},
       });
       final ok = result?['ok'] == true;
-      unawaited(VoiceAssistantTts.speakReply(ok ? '发出去了。' : '没发成，你看一下手机。'));
-    } on Object {
+      await _log('wechat_send result ok=$ok');
+      unawaited(VoiceAssistantTts.speakReply(ok ? '已发送。' : '没发成，你看一下手机。'));
+    } on Object catch (e) {
+      await _log('wechat_send error: $e');
       unawaited(VoiceAssistantTts.speakReply('没发成，你看一下手机。'));
     }
   }

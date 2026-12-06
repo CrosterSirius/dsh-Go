@@ -82,6 +82,7 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         when (call.method) {
             "ready" -> ready(call.argument<String>("language") ?: "zh-CN", result)
             "speak" -> result.success(speak(call))
+            "speakAwait" -> speakAwait(call, result)
             "play" -> result.success(play(call))
             "stop" -> {
                 tts?.stop()
@@ -153,6 +154,10 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private fun ended(type: String, id: String?) {
         send(type, id)
+        if (id != null) {
+            val pending = synchronized(pendingAwait) { pendingAwait.remove(id) }
+            pending?.success(type == "done")
+        }
         main.post {
             if (speaking.remove(id) && speaking.isEmpty()) {
                 // Her next line often follows within a moment: others don't bob back up in between.
@@ -207,6 +212,23 @@ class CompanionVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     // same player as plugin clips (audio focus, interruptions, late callbacks all handled there).
     private var player: ClipPlayer? = null
     private var playing: String? = null
+
+    /** 等这一句真正念完才回调 Dart：播报完再放提示音、再开麦。 */
+    private val pendingAwait = HashMap<String, MethodChannel.Result>()
+
+    private fun speakAwait(call: MethodCall, result: MethodChannel.Result) {
+        val id = call.argument<String>("id") ?: run { result.success(false); return }
+        if (!speak(call)) {
+            result.success(false)
+            return
+        }
+        synchronized(pendingAwait) { pendingAwait[id] = result }
+        // 引擎不回报完成时的兜底，避免 Dart 永远等下去。
+        main.postDelayed({
+            val pending = synchronized(pendingAwait) { pendingAwait.remove(id) }
+            pending?.success(false)
+        }, 60_000L)
+    }
 
     private fun play(call: MethodCall): Boolean {
         val id = call.argument<String>("id") ?: return false

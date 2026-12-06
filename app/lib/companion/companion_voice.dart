@@ -103,6 +103,22 @@ class CompanionVoice {
     }
   }
 
+  /// Speaks [text] and resolves when the engine reports the utterance finished.
+  Future<bool> speakAwait(String id, String text, {bool flush = false}) async {
+    try {
+      return await _channel.invokeMethod<bool>('speakAwait', {
+            'id': id,
+            'text': text,
+            'flush': flush,
+            'pitch': pitch,
+            'rate': rate,
+          }) ??
+          false;
+    } on Object {
+      return false;
+    }
+  }
+
   /// Plays one fetched sentence from [path] under [id].
   Future<bool> play(String id, String path) async {
     try {
