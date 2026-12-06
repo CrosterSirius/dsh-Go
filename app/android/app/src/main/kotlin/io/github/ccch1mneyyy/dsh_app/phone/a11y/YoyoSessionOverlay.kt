@@ -575,8 +575,10 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             canvas.save()
             canvas.translate(0f, 0f)
             val density = resources.displayMetrics.density
-            val energy = if (active) (0.35f + level * 0.65f) else level.coerceAtMost(0.3f) * 0.5f
-            val baseAmp = h * (0.16f + 0.30f * energy)
+            // 安静时几乎是一条直线（只有极慢的微呼吸），说话/环境声越大起伏越大。
+            val speak = if (active) level.coerceIn(0f, 1f) else 0f
+            val baseAmp = if (active) h * (0.028f + speak * 0.62f) else h * 0.018f
+            val speedScale = if (active) 0.45f + speak * 1.15f else 0.25f
             val strokes = floatArrayOf(2.8f, 2.2f, 1.6f)
             val speeds = floatArrayOf(1.0f, -1.35f, 0.7f)
             val offsets = floatArrayOf(0f, 1.7f, 3.1f)
@@ -592,7 +594,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
                 var first = true
                 while (x <= w + step) {
                     val taper = kotlin.math.sin((x / w) * Math.PI.toFloat()).coerceAtLeast(0.15f)
-                    val y = cy + kotlin.math.sin((x / w) * freq * 2f * Math.PI.toFloat() + t * speeds[i] + offsets[i]) * amp * taper * 0.85f
+                    val y = cy + kotlin.math.sin((x / w) * freq * 2f * Math.PI.toFloat() + t * speeds[i] * speedScale + offsets[i]) * amp * taper * 0.85f
                     if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y)
                     x += step
                 }
