@@ -86,6 +86,13 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
+        // 细节信息（识别结果/失败原因）不在底部条上展示，保留视图只为兼容既有状态接口。
+        val detailView = TextView(context).apply {
+            setTextColor(Color.parseColor("#C3CFE2"))
+            textSize = 10f
+            maxLines = 1
+            visibility = View.GONE
+        }
         val close = TextView(context).apply {
             text = "停止"
             textSize = 10f
