@@ -180,18 +180,26 @@ class NotificationWatcher {
     StreamSubscription<VoiceEvent>? sub;
     Timer? timer;
     try {
+      var events = 0;
       sub = bridge.events.listen((event) {
+        events++;
         switch (event) {
           case VoicePartial(:final text):
+            _log('voice partial=${text.length}');
             spoken
               ..clear()
               ..write(text);
           case VoiceFinal(:final text):
+            _log('voice final=${text.length}');
             spoken
               ..clear()
               ..write(text);
             if (!done.isCompleted) done.complete();
-          case VoiceError() || VoiceEnd():
+          case VoiceError():
+            _log('voice error event');
+            if (!done.isCompleted) done.complete();
+          case VoiceEnd():
+            _log('voice end event events=$events');
             if (!done.isCompleted) done.complete();
           default:
             break;
@@ -203,7 +211,7 @@ class NotificationWatcher {
         await _log('recognizer start error: $e');
         return;
       }
-      timer = Timer(const Duration(seconds: 5), () {
+      timer = Timer(const Duration(seconds: 7), () {
         if (!done.isCompleted) done.complete();
       });
       await done.future;

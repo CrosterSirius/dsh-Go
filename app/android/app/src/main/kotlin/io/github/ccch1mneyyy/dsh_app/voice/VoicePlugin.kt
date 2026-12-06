@@ -68,6 +68,8 @@ class VoicePlugin :
         appContext = binding.applicationContext
         methods = MethodChannel(binding.binaryMessenger, "dsh/voice").also { it.setMethodCallHandler(this) }
         events = EventChannel(binding.binaryMessenger, "dsh/voice/events").also { it.setStreamHandler(this) }
+        // 提示音样本一次加载要几十毫秒：提前建好，第一次“cue”就不会因为还没加载而静音。
+        cueSound = VoiceReadySound(appContext)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {

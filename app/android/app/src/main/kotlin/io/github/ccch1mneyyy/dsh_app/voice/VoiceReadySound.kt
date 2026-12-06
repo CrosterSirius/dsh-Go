@@ -18,6 +18,9 @@ internal class VoiceReadySound(context: Context) {
 
     @Volatile
     private var loaded = false
+    /** 第一次要响的时候样本可能还在加载：记下来，加载完再响。 */
+    @Volatile
+    private var pending = false
 
     init {
         val attributes = AudioAttributes.Builder()
@@ -33,6 +36,10 @@ internal class VoiceReadySound(context: Context) {
             if (status == 0) {
                 loaded = true
                 YoyoLog.write("S2", "ready cue loaded sample=$id")
+                if (pending) {
+                    pending = false
+                    play()
+                }
             } else {
                 YoyoLog.write("S2", "ready cue load failed status=$status sample=$id")
             }
@@ -44,7 +51,8 @@ internal class VoiceReadySound(context: Context) {
     /** At most once a second; silent until the sample really loaded. */
     fun play() {
         if (!loaded) {
-            YoyoLog.write("S2", "ready cue not loaded yet")
+            pending = true
+            YoyoLog.write("S2", "ready cue not loaded yet (queued)")
             return
         }
         val now = SystemClock.uptimeMillis()
