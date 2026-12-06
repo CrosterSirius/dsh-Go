@@ -42,6 +42,15 @@ class NotificationWatcher {
   DateTime? _lastForward;
   bool _ticking = false;
 
+  /// 写诊断日志到原生 dsh-yoyo.log，用来查播报链路（不打扰用户）。
+  static Future<void> _log(String message) async {
+    try {
+      await const MethodChannel('dsh/yoyo_voice').invokeMethod<void>('log', message);
+    } on Object {
+      // 日志失败不影响通知处理。
+    }
+  }
+
   void start() {
     if (_timer != null) return;
     _timer = Timer.periodic(const Duration(seconds: 3), (_) => unawaited(_tick()));
@@ -69,6 +78,7 @@ class NotificationWatcher {
         return;
       }
       if (rows == null || rows.isEmpty) return;
+      await _log('watch tick rows=${rows.length}');
       for (final raw in rows) {
         final map = Map<String, Object?>.from(raw as Map);
         final ts = (map['ts'] as num?)?.toInt() ?? 0;
@@ -87,11 +97,14 @@ class NotificationWatcher {
           'com.tencent.mobileqq' => 'QQ',
           _ => '短信',
         };
+        await _log('notify pkg=$pkg title=${title.length} text=${text.length}');
         // 短信不朗读：内容通常很长，念完又慢又吵；仍把完整原文转给语音助手，
         // 由她判断要不要提醒。微信/QQ 保留原来的先念后转发。
+        try {
         if (app != '短信') {
           // 没接耳机不扩音播报：只记录和转发，不出声。
           final loud = await _headphonesConnected();
+          await _log('headphones=$loud');
           // 系统自己的消息提示音会盖住播报：等它响完再开口。
           if (loud) await Future<void>.delayed(const Duration(milliseconds: 1800));
           // 先念完（微信还有建议回复和 5 秒确认），再转发给语音助手；
@@ -104,8 +117,16 @@ class NotificationWatcher {
             }
           }
         }
+        } on Object catch (e) {
+          await _log('notify error: $e');
+        }
         // 念完（短信则直接）再交给语音助手判断，避免回合结束音把播报打断。
-        await _forward(app, title, text);
+        try {
+          await _forward(app, title, text);
+          await _log('forwarded');
+        } on Object catch (e) {
+          await _log('forward error: $e');
+        }
       }
     } finally {
       _ticking = false;
@@ -132,8 +153,11 @@ class NotificationWatcher {
     if (contact.isEmpty) return;
     final suggestion = _suggestReply(text);
     // 完整念出内容和建议，念完再放提示音，否则提示音会把内容盖掉。
+    await _log('wechat speak begin');
     await VoiceAssistantTts.speakBlocking(title.isEmpty ? '$app：$text' : '$app，$title：$text');
+    await _log('wechat speak content done');
     await VoiceAssistantTts.speakBlocking('要不回：$suggestion。');
+    await _log('wechat speak suggestion done');
     await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
     // 提示音本身 1 秒多，等它放完再开麦，别把提示音录进去。
     await Future<void>.delayed(const Duration(milliseconds: 1200));
@@ -160,12 +184,18 @@ class NotificationWatcher {
             break;
         }
       });
-      await bridge.startRecognizer(language: 'zh-CN');
+      try {
+        await bridge.startRecognizer(language: 'zh-CN');
+      } on Object catch (e) {
+        await _log('recognizer start error: $e');
+        return;
+      }
       timer = Timer(const Duration(seconds: 5), () {
         if (!done.isCompleted) done.complete();
       });
       await done.future;
-    } on Object {
+    } on Object catch (e) {
+      await _log('voice turn error: $e');
       return;
     } finally {
       timer?.cancel();
