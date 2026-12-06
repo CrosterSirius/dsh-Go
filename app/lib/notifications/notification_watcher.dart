@@ -94,6 +94,11 @@ class NotificationWatcher {
         final key = '$ts|$pkg|$title|$text';
         if (!_seen.add(key)) continue;
         if (_seen.length > 800) _seen.clear();
+        final app = switch (pkg) {
+          'com.tencent.mm' => '微信',
+          'com.tencent.mobileqq' => 'QQ',
+          _ => '短信',
+        };
         // 同一条通知常被系统重发（时间戳不同），按内容去重，避免同一条播报两遍。
         final contentKey = '$app|$title|$text';
         final recentAt = _recentContentAt;
@@ -105,11 +110,6 @@ class NotificationWatcher {
         }
         _recentContent = contentKey;
         _recentContentAt = DateTime.now();
-        final app = switch (pkg) {
-          'com.tencent.mm' => '微信',
-          'com.tencent.mobileqq' => 'QQ',
-          _ => '短信',
-        };
         await _log('notify pkg=$pkg title=${title.length} text=${text.length}');
         // 短信不朗读：内容通常很长，念完又慢又吵；仍把完整原文转给语音助手，
         // 由她判断要不要提醒。微信/QQ 保留原来的先念后转发。
