@@ -1314,6 +1314,7 @@ class BackgroundDisplay internal constructor(
                 response.get(Proto.TARGET_IDENTITY_VERSION), response.get(Proto.PKG), response.get(Proto.TARGET_UID))
         coordinateImage.publishScope(id, knownScope, ownerToken, target)
         val pkg = target.packageName
+        val appLabel = response.getString(Proto.APP_LABEL)?.let { BackgroundTree.cap(it) }
         latest = null
         lastTopActivity = null
         lastElements = emptyList()
