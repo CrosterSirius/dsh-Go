@@ -7,6 +7,9 @@
 
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.phone.WechatOcrLine
+import io.github.ccch1mneyyy.dsh_app.phone.WechatOcrFrame
+import io.github.ccch1mneyyy.dsh_app.phone.WechatSend
 import io.github.ccch1mneyyy.dsh_app.phone.background.Reasons
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneAppIdentity
 import io.github.ccch1mneyyy.dsh_app.phone.VisualBounds
@@ -155,6 +158,56 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         val allowed: () -> Boolean,
     ) : NativeReference {
         override val screenId: String = snapshot.id
+    }
+
+    internal fun wechatOcrFrame(): WechatOcrFrame = synchronized(lock) {
+        if (!published()) return WechatOcrFrame.Unavailable("无障碍服务未连接")
+        val av = availability()
+        if (!av.ok) return WechatOcrFrame.Unavailable(av.reason ?: "主屏现在不可用")
+        if (Build.VERSION.SDK_INT < 30) return WechatOcrFrame.Unavailable("系统低于 Android 11，不能截图")
+        val cap = capture()
+        try {
+            val policies = PhoneControl.peek()?.policies()
+                ?: return WechatOcrFrame.Unavailable("手机操控未就绪")
+            if (cap.packageName != WechatSend.WECHAT_PACKAGE) return WechatOcrFrame.Unavailable("前台不是微信")
+            if (cap.ownAppInFront || cap.systemInFront) return WechatOcrFrame.Unavailable("前台不是微信应用窗口")
+            if (cap.windows.size != 1) return WechatOcrFrame.Unavailable("微信窗口不完整")
+            if (cap.truncated || cap.partial) return WechatOcrFrame.Unavailable("微信页面读取不完整")
+            if (secretFieldBounds(cap.windows).isNotEmpty())
+                return WechatOcrFrame.Unavailable("微信页面含密码/验证码输入框")
+            if (!localOcr.enabled) return WechatOcrFrame.Unavailable("本机文字识别已关闭")
+            if (WechatSend.WECHAT_PACKAGE in policies.denyPackages)
+                return WechatOcrFrame.Unavailable("微信在拒读名单里")
+            val window = cap.windows.single()
+            val shot = shooter.shoot(window, cap.screen, emptyList(), emptyList(), 5_000,
+                image = false, readLocalText = true, localTextPrivacyAllowed = true,
+                localTextCancelled = { !published() || Thread.currentThread().isInterrupted })
+            if (shot.secure) return WechatOcrFrame.Unavailable("微信页面禁止截图")
+            val recognized = shot.localText as? LocalOcrResult.Recognized
+                ?: return WechatOcrFrame.Unavailable("本机文字识别不可用或结果不完整")
+            val viewport = shot.viewport ?: return WechatOcrFrame.Unavailable("截图范围不可用")
+            if (shot.rawWidth <= 0 || shot.rawHeight <= 0)
+                return WechatOcrFrame.Unavailable("截图尺寸不可用")
+            val sx = (viewport.right - viewport.left).toFloat() / shot.rawWidth
+            val sy = (viewport.bottom - viewport.top).toFloat() / shot.rawHeight
+            val lines = recognized.lines.map {
+                WechatOcrLine(
+                    it.text,
+                    viewport.left + (it.left.toFloat() * sx).roundToInt(),
+                    viewport.top + (it.top.toFloat() * sy).roundToInt(),
+                    viewport.left + (it.right.toFloat() * sx).roundToInt(),
+                    viewport.top + (it.bottom.toFloat() * sy).roundToInt(),
+                )
+            }
+            WechatOcrFrame.Lines(lines)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            WechatOcrFrame.Unavailable("已停止")
+        } catch (_: Exception) {
+            WechatOcrFrame.Unavailable("读取搜索结果失败")
+        } finally {
+            cap.recycle()
+        }
     }
 
     fun close() {

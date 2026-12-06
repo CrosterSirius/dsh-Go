@@ -1482,6 +1482,12 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         shell.execute(ownerId, command, timeoutMs, live, confirm)
     }
 
+    /** 微信盲发只读一帧本机 OCR；是否允许识别在这里和 MainScreenDriver 内部共同把关。 */
+    override fun wechatOcr(): WechatOcrFrame {
+        val driver = PhoneRegistry.mainDriver as? MainScreenDriver ?: return WechatOcrFrame.Unavailable("无障碍服务未连接")
+        return driver.wechatOcrFrame()
+    }
+
     override fun wechatVoice(): WechatVoice = wechatVoiceEngine
 
     override fun backgroundAvailable(): Boolean = background.availableForNewTask()
