@@ -25,6 +25,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.pet.PetOverlay
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
@@ -411,8 +412,10 @@ object LiveActivity {
         val builder = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(color)
-            .setContentTitle(content.title)
-            .setContentText(content.text.ifEmpty { null })
+
+            .setContentTitle(PhoneNotificationMarker.label(c.title))
+            .setContentText(c.text.ifEmpty { null })
+
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(if (content.busy) Notification.CATEGORY_PROGRESS else Notification.CATEGORY_STATUS)
@@ -450,13 +453,15 @@ object LiveActivity {
                 ctx, ID + 1, DshService.phonePauseIntent(ctx, content.phoneTaskId, !content.phonePaused),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val pauseLabel = AppStrings.get(ctx, if (content.phonePaused) R.string.live_phone_resume else R.string.live_phone_pause)
-            builder.addAction(Notification.Action.Builder(null, pauseLabel, pause).build())
+
+            val pauseLabel = AppStrings.get(ctx, if (c.phonePaused) R.string.live_phone_resume else R.string.live_phone_pause)
+            builder.addAction(Notification.Action.Builder(null, PhoneNotificationMarker.label(pauseLabel), pause).build())
+
             val stop = PendingIntent.getService(
                 ctx, ID, DshService.phoneStopIntent(ctx, content.phoneTaskId),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            builder.addAction(Notification.Action.Builder(null, AppStrings.get(ctx, R.string.service_stop_phone), stop).build())
+            builder.addAction(Notification.Action.Builder(null, PhoneNotificationMarker.label(AppStrings.get(ctx, R.string.service_stop_phone)), stop).build())
         }
         val icon = picture?.let(Icon::createWithBitmap) ?: Icon.createWithResource(ctx, R.mipmap.ic_launcher)
         XiaomiFocus.apply(ctx, builder, content, icon)
@@ -468,7 +473,7 @@ object LiveActivity {
         val builder = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_dsh)
             .setColor(color)
-            .setContentTitle(AppStrings.APP_NAME)
+            .setContentTitle(PhoneNotificationMarker.label(AppStrings.APP_NAME))
             .setContentText(c.publicText)
             .setOngoing(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) c.chipWords?.let(builder::setShortCriticalText)

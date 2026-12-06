@@ -38,10 +38,11 @@ object PhoneAndroidShell {
         "truncated" to false, "errorCode" to code,
     )
 
-    /** Shell grants are per command; unavailable UI is not a user denial. */
+    /** Shell grants are per command; unavailable or unanswered UI is not a user denial. */
     fun confirmationError(decision: Decision): String? = when (decision) {
         Decision.ALLOW_ONCE, Decision.ALLOW_APP_FOR_TASK -> null
         Decision.UNAVAILABLE -> "confirmationUnavailable"
+        Decision.TIMEOUT -> "confirmationTimeout"
         Decision.STOP -> "cancelled"
         else -> "confirmationDenied"
     }
@@ -56,11 +57,14 @@ object PhoneAndroidShell {
         if (locked()) return failure("locked")
         if (!tasks.isCurrent(owner) || tasks.isPaused || Thread.currentThread().isInterrupted) return failure("stopped")
         if (executor == null) return failure("unsupported")
-        return executor.execute(owner.taskId, request.command, request.timeoutMs, ::live) { backend, uid ->
-            // 老板要求：shell 命令不再确认，只校验执行身份。
+
+        val result = executor.execute(owner.taskId, request.command, request.timeoutMs, ::live) { backend, uid ->
+
             if (!live()) Decision.STOP
             else if (!(backend == "adb" && uid == 2000 || backend == "shizuku" && uid in setOf(0, 2000))) Decision.DENY
             else Decision.ALLOW_ONCE
         }
+        return if (result["errorCode"] == "confirmationTimeout")
+            result + ("message" to "用户未回应确认卡；命令没有执行。") else result // l10n:keep agent tool result
     }
 }

@@ -55,7 +55,8 @@ class InterfacePage extends ConsumerWidget {
     final engine = ref.watch(engineSettingsProvider).value;
     final quickPanel = ref.watch(quickPanelProvider);
     final startup = ref.watch(appModeProvider.select((s) => s.startup));
-    final sounds = ref.watch(operatingSystemProvider) != 'ohos';
+    final os = ref.watch(operatingSystemProvider);
+    final sounds = os != 'ohos';
     return AppPage.list(
       title: l10n.hubSettingsInterface,
       children: [
@@ -170,7 +171,8 @@ class InterfacePage extends ConsumerWidget {
               if (sounds) ...[
                 SettingsSwitchTile(
                   spot: Spots.feelSounds,
-                  subtitle: l10n.feelSoundsHint,
+                  // Android's play on the media stream, iOS's are system sounds (lib/feel/feel.dart).
+                  subtitle: os == 'ios' ? l10n.feelSoundsHintIos : l10n.feelSoundsHint,
                   value: feel.sounds,
                   onChanged: (v) {
                     unawaited(Feel.set(feel.copyWith(sounds: v)));
