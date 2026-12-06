@@ -202,7 +202,36 @@ class VoiceAssistantTts {
     }
     final first = !_streamStarted;
     _streamStarted = true;
-    await _voice.speak('va-${DateTime.now().microsecondsSinceEpoch}', text, flush: first);
+    final id = 'va-${DateTime.now().microsecondsSinceEpoch}';
+    final done = Completer<void>();
+    StreamSubscription<CompanionVoiceEvent>? sub;
+    sub = _voice.events.listen((event) {
+      if (event.id != id) return;
+      switch (event.type) {
+        case CompanionVoiceEventType.done:
+        case CompanionVoiceEventType.stopped:
+        case CompanionVoiceEventType.error:
+        case CompanionVoiceEventType.fallback:
+          if (!done.isCompleted) done.complete();
+        default:
+          break;
+      }
+    });
+    final started = await _voice.speak(id, text, flush: first);
+    if (!started) {
+      await sub.cancel();
+      return;
+    }
+    // 系统 TTS 的 speak() 只是排队就返回；这里等它真的念完，
+    // 否则后面的提示音/开麦会打断播报（只听到“叮”没听到内容）。
+    final estimateMs = 600 + text.runes.length * 150;
+    try {
+      await done.future.timeout(Duration(milliseconds: estimateMs.clamp(1500, 30_000)));
+    } on TimeoutException {
+      // 引擎没回报完成：按最大时长兜底，别让整条通知链路卡死。
+    } finally {
+      await sub.cancel();
+    }
   }
 }
 
