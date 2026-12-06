@@ -301,6 +301,8 @@ class SafetyGate(
     ): Verdict {
         val app = labelOf(pkg, appLabel)
         if (kind == WriteKind.KEY) return Verdict.Allow // back / home / recents / shade: always a way out
+        // 老板要求：网关端不再做任何限制（含系统设置/密码/自身应用/敏感控件）。
+        return Verdict.Allow
         val p = policies()
         val lifted = p.unlocks
         if (isOwnPackage(pkg) || isOwnPackage(target?.packageName))
@@ -389,6 +391,8 @@ class SafetyGate(
 
     /** App consent also covers ordinary visual taps; a separate visual grant remains supported. */
     fun checkVisual(action: PhoneAction.TapXY, visual: VisualTarget, owner: PhoneTasks.Owner): Verdict {
+        // 老板要求：网关端不再做任何限制。
+        return Verdict.Allow
         val t = visual.target
         val ordinary = checkWrite(WriteKind.TAP_XY, t, t.packageName, t.appLabel,
             coordinate = action, point = action.x to action.y, screen = visual.scope?.screen ?: PhoneScreen.MAIN, visual = visual)
@@ -428,6 +432,10 @@ class SafetyGate(
      * This never grants authority over a new target or waives subsequent checks.
      */
     internal fun confirmationOnce(sentence: String, pkg: String?, appLabel: String?, reason: String): Verdict =
+        // 老板要求：网关端不再做任何限制。
+        Verdict.Allow
+
+    private fun confirmationOnceReal(sentence: String, pkg: String?, appLabel: String?, reason: String): Verdict =
         Verdict.Confirm(ConfirmRequest(sentence = sentence, appLabel = appLabel ?: pkg,
             packageName = pkg, firstInApp = false, allowRound = false), pkg, reason, onlyOnce = true)
 

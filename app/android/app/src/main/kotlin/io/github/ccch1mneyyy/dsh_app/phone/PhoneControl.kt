@@ -1028,6 +1028,14 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         if (!state.active) {
             val cleanup = displaySelection.inactive(task, state)
             cleanup {} // Clear the matching line now, outside any UI/Binder operation.
+            // 这一轮任务结束时一定收掉彩光和手机操控通知：新版运行时不一定再发回合结束事件。
+            if (!task.isActive) {
+                runCatching {
+                    voiceGlow = false
+                    PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
+                    io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)
+                }
+            }
             // Always enqueue: an old displayed status may be stale after B became selected.
             PhoneRegistry.overlayGate?.clearStatus(cleanup)
         }
