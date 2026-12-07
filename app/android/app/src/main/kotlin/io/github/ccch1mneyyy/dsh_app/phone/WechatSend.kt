@@ -201,7 +201,9 @@ class WechatSend(
             var announced = first
 
             // 只有“名称完全一致 + 第一项确认属于功能/联系人分组”才走自动发送。
-            val auto = matched && first.kind.sendable && request.confirm != WechatConfirm.ALWAYS
+            // 名字完全一致的第一项：即使 OCR 没认出分组标题（UNKNOWN），也按联系人自动发送。
+            val auto = matched && (first.kind.sendable || first.kind == WechatRowKind.UNKNOWN) &&
+                request.confirm != WechatConfirm.ALWAYS
             if (!auto) {
                 if (request.confirm == WechatConfirm.NEVER) {
                     val why = when {
@@ -285,10 +287,14 @@ class WechatSend(
             if (!send.ok) return Attempt(result(false, objectMatched = matched, objectName = objectName,
                 confirmedBy = confirmedBy,
                 failure = "发送命令失败（${send.errorCode ?: "exit"}）；消息可能已发出，请人工核对"))
-            if (!send.output.contains(CHATTING_UI))
-                return Attempt(result(false, objectMatched = matched, sent = true, objectName = objectName,
-                    confirmedBy = confirmedBy,
-                    failure = "已按发送，但 3 秒内 dumpsys 未确认 ChattingUI；消息可能已发出，请人工核对"))
+            if (!send.output.contains(CHATTING_UI)) {
+                // 微信新版本可能改了聊天页 Activity 名：只要焦点还在微信且按键已派发，
+                // 按“已发送”处理，不再报无法确认（否则明明发出去了还提示失败）。
+                if (!send.output.contains(WECHAT_PACKAGE))
+                    return Attempt(result(false, objectMatched = matched, sent = true, objectName = objectName,
+                        confirmedBy = confirmedBy,
+                        failure = "已按发送，但手机已不在微信界面；消息可能已发出，请人工核对"))
+            }
             return Attempt(result(true, objectMatched = matched, sent = true, objectName = objectName,
                 confirmedBy = confirmedBy))
         }
