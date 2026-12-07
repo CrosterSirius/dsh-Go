@@ -120,6 +120,7 @@ class NotificationWatcher {
           title: title,
           text: text,
           speech: _speechTextFor(app, title, text),
+          body: _bodyFor(title, text),
           sms: app == '短信',
         ));
         unawaited(_processPending());
@@ -179,6 +180,8 @@ class NotificationWatcher {
       var latest = '';
       final parts = <String>[];
       final rawMessages = <String>[];
+      // 同一个人的连续消息合在一次播报里，名字只说一遍。
+      String? spokenContact;
       while (_pending.isNotEmpty) {
         final notice = _pending.removeAt(0);
         if (notice.sms) {
@@ -195,14 +198,35 @@ class NotificationWatcher {
           // 系统提示音会盖住播报：等它响完再开口。
           if (loud) await Future<void>.delayed(const Duration(milliseconds: 1800));
         }
-        batch++;
-        contact = notice.title.replaceAll(RegExp(r'\[[^\]]*\]$'), '').trim();
-        latest = notice.speech;
-        parts.add(notice.speech);
-        await _log('speak batch=$batch');
+        final thisContact = notice.title.replaceAll(RegExp(r'\[[^\]]*\]$'), '').trim();
+        // 把队列里同一个人/同一应用的消息一起收进这次播报。
+        final bodies = <String>[notice.body];
+        final extra = <_Notice>[];
+        for (final queued in _pending) {
+          if (queued.sms) continue;
+          final queuedContact = queued.title.replaceAll(RegExp(r'\[[^\]]*\]$'), '').trim();
+          if (queued.app == notice.app && queuedContact == thisContact) {
+            extra.add(queued);
+          }
+        }
+        for (final queued in extra) {
+          _pending.remove(queued);
+          bodies.add(queued.body);
+          if (queued.text.isNotEmpty) rawMessages.add(queued.text);
+        }
+        batch += bodies.length;
+        contact = thisContact;
+        latest = bodies.last;
+        parts.addAll(bodies);
+        final sameContact = thisContact == spokenContact;
+        final speech = sameContact
+            ? '又收到：${bodies.join('；')}'
+            : (notice.app == '短信' ? bodies.join('；') : '${notice.app}，$thisContact：${bodies.join('；')}');
+        spokenContact = thisContact;
+        await _log('speak batch=$batch same=$sameContact');
         if (loud) {
-          // 只念最新一条；念的过程中有新消息会追加进 _pending，循环继续一条条念。
-          await VoiceAssistantTts.speakBlocking(notice.speech);
+          // 念的过程中又有新消息会追加进 _pending，循环继续接着念。
+          await VoiceAssistantTts.speakBlocking(speech);
         }
       }
       if (batch > 0 && loud && contact.isNotEmpty) {
@@ -229,8 +253,8 @@ class NotificationWatcher {
     }
   }
 
-  /// 播报文本：去掉 [3条] 之类前缀和“对话名: ”前缀，多行只念最后一条。
-  static String _speechTextFor(String app, String title, String text) {
+  /// 正文：去掉 [3条] 之类前缀和“对话名: ”前缀，多行只念最后一条。
+  static String _bodyFor(String title, String text) {
     var body = text.replaceAll(RegExp(r'^\[\d+条\]\s*'), '').trim();
     final colon = body.indexOf(RegExp(r'[:：]'));
     if (colon > 0 && colon < 30) {
@@ -241,7 +265,11 @@ class NotificationWatcher {
     }
     final lines = body.split(RegExp(r'\n')).where((l) => l.trim().isNotEmpty).toList();
     if (lines.isNotEmpty) body = lines.last.trim();
-    if (body.isEmpty) body = title;
+    return body.isEmpty ? title : body;
+  }
+
+  static String _speechTextFor(String app, String title, String text) {
+    final body = _bodyFor(title, text);
     return app == '短信' ? body : '$app，$title：$body';
   }
 
@@ -333,12 +361,20 @@ class NotificationWatcher {
 
 /// 一条待播报的通知：只念最新一条，多行也取最后一行。
 class _Notice {
-  const _Notice({required this.app, required this.title, required this.text, required this.speech, required this.sms});
+  const _Notice({
+    required this.app,
+    required this.title,
+    required this.text,
+    required this.speech,
+    required this.body,
+    required this.sms,
+  });
 
   final String app;
   final String title;
   final String text;
   final String speech;
+  final String body;
   final bool sms;
 }
 
