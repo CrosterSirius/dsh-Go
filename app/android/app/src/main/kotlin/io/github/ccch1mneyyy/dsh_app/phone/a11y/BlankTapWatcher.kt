@@ -87,24 +87,30 @@ internal class BlankTapWatcher(
 
     private fun onOutside(x: Int, y: Int) {
         if (injectGuard.active() || OverlayTouchGuard.recent()) return
-        val control = PhoneControl.peek() ?: return
-        val live = control.liveTask() ?: return
-        Log.d(TAG, "outside $x,$y task=${live.id}")
+        val control = PhoneControl.peek()
+        val live = control?.liveTask()
+        val listening = live == null && service.isListeningForBlankTap()
+        if (live == null && !listening) return
+        Log.d(TAG, "outside $x,$y task=${live?.id} listening=$listening")
         // Query the tree now, before the app has processed the tap and possibly changed screens.
         if (isContentAt(x, y)) {
             Log.d(TAG, "outside content $x,$y")
             return
         }
         val at = ++token
-        val taskId = live.id
+        val taskId = live?.id
         main.postDelayed({
             if (at != token) return@postDelayed
             if (injectGuard.active() || OverlayTouchGuard.recent()) return@postDelayed
-            val c = PhoneControl.peek() ?: return@postDelayed
-            val task = c.liveTask() ?: return@postDelayed
-            if (task.id != taskId) return@postDelayed
-            Log.i(TAG, "blank tap stop task=$taskId at $x,$y")
-            c.stopShownTask("你点了屏幕空白处", taskId)
+            if (taskId != null) {
+                val c = PhoneControl.peek() ?: return@postDelayed
+                val task = c.liveTask() ?: return@postDelayed
+                if (task.id != taskId) return@postDelayed
+                Log.i(TAG, "blank tap stop task=$taskId at $x,$y")
+                c.stopShownTask("你点了屏幕空白处", taskId)
+            } else {
+                if (service.stopListeningForBlankTap()) Log.i(TAG, "blank tap stop listening at $x,$y")
+            }
         }, 120L)
     }
 
@@ -114,7 +120,7 @@ internal class BlankTapWatcher(
         val rootNode = service.rootInActiveWindow ?: return true
         try {
             val pkg = rootNode.packageName?.toString()
-            if (pkg == null || pkg == service.packageName || pkg == "com.android.systemui") return true
+            if (pkg == null || pkg == "com.android.systemui") return true
             val bounds = Rect()
             rootNode.getBoundsInScreen(bounds)
             if (!bounds.contains(x, y)) return true

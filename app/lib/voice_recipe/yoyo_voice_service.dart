@@ -89,6 +89,11 @@ class YoyoVoiceService {
         final session = args is Map ? args['session'] : null;
         if (session is int && session > 0) _cancel(session);
         return null;
+      case 'dismissed':
+        final args = call.arguments;
+        final session = args is Map ? args['session'] : null;
+        if (session is int && session > 0) _dismiss(session);
+        return null;
       case 'recordingStarted':
         final args = call.arguments;
         final session = args is Map ? args['session'] : null;
@@ -178,6 +183,24 @@ class YoyoVoiceService {
     unawaited(_vad?.cancel());
     _vad = null;
     _panel('已停止', detail: '这次语音没有继续。', phase: 'stopped');
+  }
+
+  /// 用户主动退出（面板「停止」或屏幕空白点按）：停 VAD、清掉语音阶段，
+  /// 胶囊立即消失；不显示「已停止」。
+  void _dismiss(int session) {
+    if (session != _activeSession) return;
+    _activeSession = 0;
+    _run++;
+    _learnCancel?.complete();
+    _learnCancel = null;
+    _log('dismissed session=$session');
+    unawaited(_vad?.cancel());
+    _vad = null;
+    _phaseReset?.cancel();
+    _phaseReset = null;
+    if (_ref.read(yoyoVoicePhaseProvider) != '') {
+      _ref.read(yoyoVoicePhaseProvider.notifier).setPhase('');
+    }
   }
 
   /// 每次原生开录都是一轮新的语音：上一轮的本地识别或服务器回包

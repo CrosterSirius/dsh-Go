@@ -153,6 +153,26 @@ object LiveActivity {
     }
 
     /**
+     * 用户点屏幕空白处退出这次听：胶囊立即收掉，不等 1.2 s 最短展示。
+     * 手机操控的胶囊不动（听的时候本来没有手机任务；有的话保留它）。
+     */
+    fun cancelListening(context: Context) {
+        val ctx = attach(context)
+        handler.post {
+            if (PhoneControl.peek()?.liveTask() != null) return@post
+            if (agent?.kind == LiveContent.Kind.LISTENING || shown?.kind == LiveContent.Kind.LISTENING) {
+                agent = null
+                handler.removeCallbacks(applyNow)
+                handler.removeCallbacks(endNow)
+                if (posted) nm(ctx).cancel(ID)
+                posted = false
+                shown = null
+                endAt = 0L
+            }
+        }
+    }
+
+    /**
      * A brought pet's files changed (imported again, removed): its cached portrait is stale though
      * its id isn't. Drawn again from the files, and a post showing it is redone. Any thread.
      */

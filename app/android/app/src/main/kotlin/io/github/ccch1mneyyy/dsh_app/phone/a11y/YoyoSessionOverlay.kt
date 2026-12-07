@@ -63,6 +63,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     /** The panel is on screen and the microphone is open for this turn. */
     val isLive: Boolean
         get() = root != null && !terminal && (phase == "listening" || phase == "hearing")
+    val phaseForLog: String get() = phase
 
     private var hideRunnable: Runnable? = null
     private var wallCapRunnable: Runnable? = null
@@ -106,7 +107,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
                 setColor(0x22FFFFFF)
                 setStroke(dp(1), 0x30FFFFFF)
             }
-            setOnClickListener { onStopPressed() }
+            setOnClickListener { stopAndDismiss() }
         }
         val headRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -359,15 +360,20 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         YoyoVoiceChannel.deliverClip(at, wav)
     }
 
-    private fun onStopPressed() {
-        YoyoLog.write("S2", "close pressed terminal=$terminal phase=$phase session=$session")
+    /**
+     * 用户主动结束这次听（面板上的「停止」或屏幕空白处点按）：停录音、收面板，并让
+     * Dart 立刻把胶囊清掉；不显示「已停止」再挂 1.5 秒。
+     */
+    fun stopAndDismiss() {
+        YoyoLog.write("S2", "stop+dismiss terminal=$terminal phase=$phase session=$session")
         if (terminal) {
             hide()
             return
         }
         terminal = true
         stopRecording()
-        YoyoVoiceChannel.cancel(session)
+        YoyoVoiceChannel.dismiss(session)
+        io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.cancelListening(service)
         hide()
     }
 

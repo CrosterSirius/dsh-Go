@@ -184,6 +184,19 @@ class PhoneA11yService : AccessibilityService() {
         }) driver?.windowChanged()
     }
 
+    /** 唤醒后的语音面板正在听（含 hearing），空白点按要能停掉它。 */
+    internal fun isListeningForBlankTap(): Boolean = yoyoOverlay?.isLive == true
+
+    /** 空白点按：停录音、收面板，并让 Dart 立刻清掉胶囊（不显示「已停止」）。 */
+    internal fun stopListeningForBlankTap(): Boolean {
+        val o = yoyoOverlay ?: return false
+        if (!o.isLive) return false
+        Log.i(TAG, "blank tap -> stop listening phase=${o.phaseForLog}")
+        o.stopAndDismiss()
+        io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.cancelListening(this)
+        return true
+    }
+
     /**
      * S2: YOYO's voice overlay appeared. YOYO swallows BACK for roughly the first half second
      * while its window settles, so one BACK at hit time is lost. Retry every 80 ms (up to

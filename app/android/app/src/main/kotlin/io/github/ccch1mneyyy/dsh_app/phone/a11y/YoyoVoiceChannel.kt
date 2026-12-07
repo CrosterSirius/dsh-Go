@@ -72,6 +72,12 @@ internal object YoyoVoiceChannel {
         main.post { methodChannel.invokeMethod("cancelled", mapOf("session" to session)) }
     }
 
+    /** 用户主动退出这次听：Dart 清掉语音阶段和胶囊，不显示「已停止」。 */
+    fun dismiss(session: Int) {
+        val methodChannel = channel ?: return
+        main.post { methodChannel.invokeMethod("dismissed", mapOf("session" to session)) }
+    }
+
     /** S3 recorder + Silero VAD + local SenseVoice for a WeChat confirmation. */
     fun confirmListen(maxMs: Long, callback: (Map<*, *>?) -> Unit) {
         val methodChannel = channel
