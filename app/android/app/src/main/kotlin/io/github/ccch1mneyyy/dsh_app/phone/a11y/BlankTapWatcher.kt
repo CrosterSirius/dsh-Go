@@ -86,7 +86,7 @@ internal class BlankTapWatcher(
     }
 
     private fun onOutside(x: Int, y: Int) {
-        if (InjectGuard.active() || OverlayTouchGuard.recent()) return
+        if (injectGuard.active() || OverlayTouchGuard.recent()) return
         val control = PhoneControl.peek() ?: return
         val live = control.liveTask() ?: return
         Log.d(TAG, "outside $x,$y task=${live.id}")
@@ -99,7 +99,7 @@ internal class BlankTapWatcher(
         val taskId = live.id
         main.postDelayed({
             if (at != token) return@postDelayed
-            if (InjectGuard.active() || OverlayTouchGuard.recent()) return@postDelayed
+            if (injectGuard.active() || OverlayTouchGuard.recent()) return@postDelayed
             val c = PhoneControl.peek() ?: return@postDelayed
             val task = c.liveTask() ?: return@postDelayed
             if (task.id != taskId) return@postDelayed
