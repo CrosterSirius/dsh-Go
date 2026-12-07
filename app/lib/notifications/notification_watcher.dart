@@ -296,6 +296,8 @@ class NotificationWatcher {
       // 2026-12-07 老板要求先取消“建议回复/语音确认发送”：先只朗读+转发，
       // 等他整理聊天记录做语气参考后再说。_offerReplyDecision 代码保留备用。
       if (batch > 0 && loud) {
+        // 读完给一个提示音，告诉老板念完了（建议回复已关，这里不放建议、也不开麦）。
+        await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
         await _log('batch done n=$batch (suggestion disabled)');
       }
       if (parts.isNotEmpty) {
