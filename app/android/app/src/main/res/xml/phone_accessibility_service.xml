@@ -11,7 +11,7 @@
      Touch interaction start/end are also requested: a finger on a blank part of the screen
      stops the current phone task (PhoneA11yService.maybeStopOnBlankTap). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewTextChanged|typeViewTextSelectionChanged|typeViewScrolled|typeTouchInteractionStart|typeTouchInteractionEnd"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewTextChanged|typeViewTextSelectionChanged|typeViewScrolled"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"

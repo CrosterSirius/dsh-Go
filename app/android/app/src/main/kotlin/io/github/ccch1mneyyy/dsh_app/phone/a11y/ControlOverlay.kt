@@ -2077,6 +2077,14 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     /** Every window of this control, the beam's included. */
     private fun ownRoots(): List<View> = windows().map { it.first } + listOfNotNull(beam.root.takeIf { beam.attached })
 
+    /** True when the point is inside one of the control's own visible, touchable windows (not the beam). */
+    internal fun isOwnPoint(x: Int, y: Int): Boolean = windows().any { (view, _) ->
+        if (!view.isAttachedToWindow || view.visibility != View.VISIBLE) return@any false
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        x >= loc[0] && x < loc[0] + view.width && y >= loc[1] && y < loc[1] + view.height
+    }
+
     /** Main-thread identity check, including invisible roots during a display capture. */
     internal fun ownsWindow(windowId: Int): Boolean = windowId >= 0 && ownRoots().any { root ->
         if (!root.isAttachedToWindow) return@any false

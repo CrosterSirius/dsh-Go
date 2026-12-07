@@ -65,12 +65,11 @@ class PhoneA11yService : AccessibilityService() {
         return focusInputMethod?.capture()
     }
     private var overlay: ControlOverlay? = null
+    private var blankTapWatcher: BlankTapWatcher? = null
     private var driver: MainScreenDriver? = null
     private var companionScreens: CompanionScreenSampler? = null
     @Volatile internal var companionActivityAt = Long.MIN_VALUE
         private set
-    /** A blank tap on the person's screen stops the phone task; content clicks cancel this. */
-    private var blankTapToken = 0
 
     internal fun companionScreenSample(control: io.github.ccch1mneyyy.dsh_app.phone.PhoneControl,
         excluded: Set<String>, current: () -> Boolean, sampleId: String, image: Boolean = false): Map<String, Any?> =
@@ -149,6 +148,8 @@ class PhoneA11yService : AccessibilityService() {
         val d = MainScreenDriver(this, o)
         overlay = o
         driver = d
+        blankTapWatcher?.detach()
+        blankTapWatcher = BlankTapWatcher(this, o).also { it.attach() }
         companionScreens = CompanionScreenSampler(this, o)
         instance = this
         PhoneRegistry.mainDriver = d
@@ -174,19 +175,6 @@ class PhoneA11yService : AccessibilityService() {
         if (event != null && event.eventType in setOf(AccessibilityEvent.TYPE_VIEW_CLICKED,
                 AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED,
                 AccessibilityEvent.TYPE_TOUCH_INTERACTION_START)) companionActivityAt = android.os.SystemClock.uptimeMillis()
-        if (event != null) {
-            if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
-                maybeStopOnBlankTap(event)
-            } else if (event.eventType in setOf(
-                    AccessibilityEvent.TYPE_VIEW_CLICKED,
-                    AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
-                    AccessibilityEvent.TYPE_VIEW_SCROLLED,
-                    AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-                )) {
-                // A real content interaction, not a blank tap: cancel a pending stop.
-                blankTapToken++
-            }
-        }
         // A keyboard coming or going moves the control clear of it.
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) overlay?.onWindowsChanged()
         // Readable images need source/local revalidation; unreadable images retire on a window event.
@@ -194,33 +182,6 @@ class PhoneA11yService : AccessibilityService() {
         if (event != null && invalidatesVisual(event.eventType) {
             overlay?.ownsWindow(event.windowId) == true
         }) driver?.windowChanged()
-    }
-
-    /**
-     * 手机操控跑着时，点屏幕空白处 = 停止当前任务（老板 2026-12-07）。只认用户手指：
-     * DSH 自己注入的手势（InjectGuard）和点悬浮条/卡片（OverlayTouchGuard）不算；
-     * 点到 App 内容（VIEW_CLICKED/TEXT/SCROLL/窗口切换）会取消这次待停。
-     */
-    private fun maybeStopOnBlankTap(event: AccessibilityEvent) {
-        if (injectGuard.active() || OverlayTouchGuard.recent()) return
-        val pkg = event.packageName?.toString()
-        // DSH 自己的悬浮窗 / 系统通知栏不算空白屏幕。
-        if (pkg == packageName || pkg == "com.android.systemui") return
-        val control = io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek() ?: return
-        val live = control.liveTask() ?: return
-        if (overlay?.ownsWindow(event.windowId) == true) return
-        Log.i(TAG, "blank tap candidate pkg=$pkg task=${live.id}")
-        val token = ++blankTapToken
-        val taskId = live.id
-        mainHandler.postDelayed({
-            if (token != blankTapToken) return@postDelayed
-            if (injectGuard.active() || OverlayTouchGuard.recent()) return@postDelayed
-            val c = io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek() ?: return@postDelayed
-            val task = c.liveTask() ?: return@postDelayed
-            if (task.id != taskId) return@postDelayed
-            Log.i(TAG, "blank tap stop task=$taskId")
-            c.stopShownTask("你点了屏幕空白处", taskId)
-        }, 450L)
     }
 
     /**
@@ -410,6 +371,8 @@ class PhoneA11yService : AccessibilityService() {
             d?.close()
             companionScreens?.close()
             companionScreens = null
+            blankTapWatcher?.detach()
+            blankTapWatcher = null
             yoyoHitToken++
             yoyoOverlay?.destroy()
             yoyoOverlay = null
