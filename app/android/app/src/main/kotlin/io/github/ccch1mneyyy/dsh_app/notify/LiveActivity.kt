@@ -54,6 +54,8 @@ import io.github.ccch1mneyyy.dsh_app.theme.ThemeAccent
  * 暂停 / 继续 and 停止, and a tap that goes back to the chat (pausing a task on the person's own
  * screen first, as the floating bar's 回到 DSH Go does).
  *
+ * 按钮只留 暂停/继续；「停止」从胶囊上去掉（老板 2026-12-07：点了没用）。
+ *
  * 大图标是「悠悠玻璃珠」：状态色的径向渐变、左上高光、细边，宠物或目标 App 图标在中间。
  * 系统胶囊的壳是系统画的，渐变/模糊改不了；能做的是这张图标和自家悬浮玻璃（OverlayLook）。
  *
@@ -448,20 +450,16 @@ object LiveActivity {
             builder.setStyle(Notification.BigTextStyle().bigText(content.text))
         }
         if (content.kind == LiveContent.Kind.PHONE && content.phoneTaskId != null) {
-            // 暂停 / 继续 first, as on the floating bar; 停止 after it.
+            // 胶囊上只放 暂停/继续；停止在悬浮条和 App 里。
             val pause = PendingIntent.getService(
                 ctx, ID + 1, DshService.phonePauseIntent(ctx, content.phoneTaskId, !content.phonePaused),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
-            val pauseLabel = AppStrings.get(ctx, if (c.phonePaused) R.string.live_phone_resume else R.string.live_phone_pause)
-            builder.addAction(Notification.Action.Builder(null, PhoneNotificationMarker.label(pauseLabel), pause).build())
-
-            val stop = PendingIntent.getService(
-                ctx, ID, DshService.phoneStopIntent(ctx, content.phoneTaskId),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            builder.addAction(Notification.Action.Builder(null, PhoneNotificationMarker.label(AppStrings.get(ctx, R.string.service_stop_phone)), stop).build())
+            val pauseLabel = AppStrings.get(ctx, if (content.phonePaused) R.string.live_phone_resume else R.string.live_phone_pause)
+            builder.addAction(Notification.Action.Builder(null, pauseLabel, pause).build())
+            // 老板 2026-12-07：胶囊上的「停止」点了没用，去掉；停下/结束仍在悬浮条和 App 里。
+)
         }
         val icon = picture?.let(Icon::createWithBitmap) ?: Icon.createWithResource(ctx, R.mipmap.ic_launcher)
         XiaomiFocus.apply(ctx, builder, content, icon)
