@@ -296,9 +296,10 @@ class NotificationWatcher {
       // 2026-12-07 老板要求先取消“建议回复/语音确认发送”：先只朗读+转发，
       // 等他整理聊天记录做语气参考后再说。_offerReplyDecision 代码保留备用。
       if (batch > 0 && loud) {
-        // 读完给一个提示音，告诉老板念完了（建议回复已关，这里不放建议、也不开麦）。
+        // 读完给提示音；然后开麦听老板自己说要回的内容（不生成建议）。
         await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
         await _log('batch done n=$batch (suggestion disabled)');
+        if (contact.isNotEmpty) await _listenForCustomReply(contact);
       }
       if (parts.isNotEmpty) {
         try {
@@ -331,6 +332,59 @@ class NotificationWatcher {
   static String _speechTextFor(String app, String title, String text) {
     final body = _bodyFor(title, text);
     return app == '短信' ? body : '$app，$title：$body';
+  }
+
+  /// 提示音后听老板自己的回复内容：说「<内容> 发送」就把这段发给对方。
+  /// 不再有模型建议，所以单说「可以发送」什么也不做。
+  Future<void> _listenForCustomReply(String contact) async {
+    await _log('custom reply listen begin');
+    String? heardRaw;
+    try {
+      heardRaw = await _ref
+          .read(yoyoVoiceServiceProvider)
+          .listenForConfirmation(window: const Duration(seconds: 8));
+    } on Object catch (e) {
+      await _log('custom reply listen error: $e');
+      return;
+    }
+    final heard = (heardRaw ?? '').trim();
+    await _log('custom reply heard="${heard.length > 30 ? '${heard.substring(0, 30)}…' : heard}"');
+    if (heard.isEmpty) return;
+    if (RegExp(r'不发|算了|不用回|取消').hasMatch(heard)) return;
+    // 没有建议了：光说“可以发送”不执行任何动作。
+    if (RegExp(r'^(?:好[，,]?\s*)?(?:可以发送|发送|发出去|发吧|就发)[。！!，,]*$').hasMatch(heard)) {
+      await _log('custom reply: no suggestion to send, ignored');
+      return;
+    }
+    String? outgoing;
+    final change = RegExp(r'(?:改成|换成|回(?:他|她)|就说|说)\s*[:：]?\s*(.+)').firstMatch(heard);
+    if (change != null) {
+      outgoing = change
+          .group(1)!
+          .replaceAll(RegExp(r'(?:然后)?(?:发给他|发给她|发送|发出去|就发|发吧).*$'), '')
+          .trim();
+    } else {
+      final custom = RegExp(r'^(.*?)(?:[，,。]?\s*(?:然后)?(?:发送|发出去|发给他|发给她|就发|发吧))[。！!]*$')
+          .firstMatch(heard);
+      if (custom != null) {
+        outgoing = custom.group(1)!.replaceAll(RegExp(r'^(?:改成|换成|回(?:他|她)|就说|说)\s*[:：]?\s*'), '').trim();
+      }
+    }
+    if (outgoing == null || outgoing.isEmpty) return;
+    unawaited(VoiceAssistantTts.speakReply('正在发送。'));
+    await _log('custom reply send len=${outgoing.length}');
+    try {
+      final result = await const MethodChannel('dsh/yoyo_voice').invokeMapMethod<String, Object?>('runTool', {
+        'name': 'wechat_send',
+        'args': {'name': contact, 'text': outgoing, 'confirm': 'never', 'display': 'foreground'},
+      });
+      final ok = result?['ok'] == true;
+      await _log('custom reply result ok=$ok');
+      unawaited(VoiceAssistantTts.speakReply(ok ? '已发送。' : '没发成，你看一下手机。'));
+    } on Object catch (e) {
+      await _log('custom reply send error: $e');
+      unawaited(VoiceAssistantTts.speakReply('没发成，你看一下手机。'));
+    }
   }
 
   /// 念出总结和唯一一条建议回复，放提示音，等 5 秒：说“发送”就发；“改成…”换内容；“算了”不发。
