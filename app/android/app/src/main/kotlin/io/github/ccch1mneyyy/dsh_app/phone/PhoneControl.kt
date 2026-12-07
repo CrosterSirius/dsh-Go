@@ -1510,7 +1510,14 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             true
         } else {
             try {
-                LinkKeepAliveService.start(app)
+                // 保活服务只是锦上添花：Android 14+ 在后台不允许启动前台服务时会抛异常，
+                // 但 WakeLock 仍然能拿；不能因为保活失败就整单拒绝。
+                runCatching { LinkKeepAliveService.start(app) }
+                    .onFailure {
+                        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                            "WECHAT", "keep-alive start failed: ${it.javaClass.simpleName}",
+                        )
+                    }
                 val wake = (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${app.packageName}:wechat-send")
                 wake.setReferenceCounted(false)
@@ -1518,7 +1525,10 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                 wechatWake = wake
                 wechatWakeRefs = 1
                 true
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write(
+                    "WECHAT", "wake begin failed: ${e.javaClass.simpleName}",
+                )
                 false
             }
         }
