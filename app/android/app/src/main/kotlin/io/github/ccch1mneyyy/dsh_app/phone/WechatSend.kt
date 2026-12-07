@@ -145,19 +145,23 @@ class WechatSend(
                 for (variant in variants) {
                     val search = host.shell(searchCommand(variant), SEARCH_TIMEOUT_MS)
                     if (!search.ok) return Attempt(result(false, failure = searchFailure(search)))
-                    val read = scan(WechatDisplay.FOREGROUND)
-                    val pick = (read as? Scan.Found)?.pick
+                    // OCR 偶尔把字认错：同一屏连读两帧再判，减少“就差一个字”的误失败。
+                    var pick: WechatPick? = null
+                    for (attempt in 0 until 2) {
+                        if (attempt > 0) host.shell("sleep 0.35", 2_000)
+                        pick = (scan(WechatDisplay.FOREGROUND) as? Scan.Found)?.pick
+                        if (pick != null && WechatName.equivalent(pick!!.normalized, target)) break
+                    }
                     if (pick == null) {
-                        lastFailure = (read as? Scan.Failed)?.reason
+                        lastFailure = "搜索结果里没有识别到目标联系人"
                         continue
                     }
                     if (fallbackPick == null) fallbackPick = pick
-                    if (WechatName.equivalent(pick.normalized, target)) {
+                    if (WechatName.equivalent(pick!!.normalized, target)) {
                         matchedPick = pick
                         break
                     }
-                    // 名字没对上：记下这一项，继续试分段拼音。
-                    lastFailure = "第一项是「${clip(pick.text, 40)}」，不是「${clip(request.name, 40)}」"
+                    lastFailure = "第一项是「${clip(pick!!.text, 40)}」，不是「${clip(request.name, 40)}」"
                 }
                 foregroundPick = matchedPick ?: fallbackPick
                 if (foregroundPick == null)

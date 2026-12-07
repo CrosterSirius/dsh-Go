@@ -297,6 +297,8 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
                 paused = false
                 removePill(animated = true, preservePrompts = true)
             }
+            // 状态清掉后一定要重算边缘光：否则“发送失败/任务结束”后彩光会一直亮着。
+            syncBeam()
         }
     }
 
@@ -315,6 +317,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
                 setStopped(false)
                 removePill(animated = false, preservePrompts = true)
             }
+            syncBeam()
             var cleanupCurrent = false
             ifCurrent { cleanupCurrent = true }
             if (cleanupCurrent) {
