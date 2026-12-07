@@ -223,6 +223,21 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     private val islandListener: () -> Unit = { main.post { if (pill != null) syncWindows() } }
     private val thoughtListener: () -> Unit = { main.post { if (pill != null && !fold.folded) renderPill() } }
 
+    /**
+     * 边缘光兜底：任务状态已经清空、也没有本地语音任务，但彩光还亮着（发送失败/任务异常结束
+     * 时会出现），每 2 秒检查一次，发现就关掉，不让它常亮。
+     */
+    private val beamWatchdog = object : Runnable {
+        override fun run() {
+            if (destroying) return
+            main.postDelayed(this, 2_000L)
+            if (statusText == null && !voiceGlow) {
+                if (beam.attached) beam.detach(animated = true)
+                beam.set(on = false, paused = true)
+            }
+        }
+    }
+
     init {
         spot = OverlayPrefs.spot(overlayPrefs)
         fold.setAutoFold(OverlayPrefs.from(overlayPrefs).autoFold, SystemClock.uptimeMillis())
@@ -231,6 +246,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         PhoneThoughts.listener = thoughtListener
         // Ask now, so the first task already knows whether the phone's own island takes it.
         LiveActivity.islandShows(service)
+        main.postDelayed(beamWatchdog, 2_000L)
     }
 
     private class Pending<T : Any> {
@@ -560,6 +576,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     }
 
     fun destroy() {
+        main.removeCallbacks(beamWatchdog)
         destroying = true
         // A voice-only beam has no capsule; never leave its window behind.
         voiceGlow = false
