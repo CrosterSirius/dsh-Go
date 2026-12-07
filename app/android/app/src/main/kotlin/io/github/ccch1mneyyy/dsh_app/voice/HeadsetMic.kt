@@ -42,28 +42,41 @@ internal class HeadsetMic(private val context: Context) {
             am.mode = AudioManager.MODE_IN_COMMUNICATION
             @Suppress("DEPRECATION")
             am.startBluetoothSco()
-            am.isBluetoothScoOn = true
-            if (Build.VERSION.SDK_INT >= 31) runCatching { am.setCommunicationDevice(btInput) }
+            // 先把标记置上：后面任何一步失败，restore 都会把 SCO/模式还原，
+            // 否则会留下“通话模式+SCO 无连接”，下一次录音全是静音。
             scoActive = true
+            am.isBluetoothScoOn = true
             true
         }.getOrDefault(false)
         if (!opened) {
             restore(am)
             return null
         }
-        // SCO 建立要几百毫秒；等输入设备真正可用再返回，超时就退回手机麦。
-        val deadline = SystemClock.uptimeMillis() + 1_200
+        // SCO 真正建立要几百毫秒；设备列表里可能早就列着 SCO，不能只看列表。
+        // 等 isBluetoothScoOn 为真再给一点稳定时间，超时就还原并退回手机麦。
+        val deadline = SystemClock.uptimeMillis() + 1_800
+        var ready = false
         while (SystemClock.uptimeMillis() < deadline) {
-            val ready = runCatching { am.getDevices(AudioManager.GET_DEVICES_INPUTS) }.getOrDefault(emptyArray())
-                .firstOrNull { it.type == btInput.type }
-            if (ready != null) {
-                device = ready
-                return ready
+            if (runCatching { am.isBluetoothScoOn }.getOrDefault(false)) {
+                ready = true
+                break
             }
             runCatching { Thread.sleep(80) }
         }
-        restore(am)
-        return null
+        if (ready) runCatching { Thread.sleep(600) }
+        if (!ready) {
+            restore(am)
+            return null
+        }
+        val scoDevice = runCatching { am.getDevices(AudioManager.GET_DEVICES_INPUTS) }.getOrDefault(emptyArray())
+            .firstOrNull { it.type == btInput.type }
+        if (scoDevice == null) {
+            restore(am)
+            return null
+        }
+        if (Build.VERSION.SDK_INT >= 31) runCatching { am.setCommunicationDevice(scoDevice) }
+        device = scoDevice
+        return scoDevice
     }
 
     fun end() {
