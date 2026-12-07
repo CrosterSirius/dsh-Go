@@ -66,12 +66,18 @@ class ScreenUnlock(private val app: Context) {
         if (pm.isInteractive && !km.isKeyguardLocked) return true
         val wasOff = !pm.isInteractive
         if (wasOff) {
+            // 先不用 shell：ACQUIRE_CAUSES_WAKEUP 的屏幕锁能直接把屏点亮，
+            // 即使 Shizuku 通道刚断也还能醒屏；醒了再用 shell 输密码。
+            acquireScreen(pm)
+            SystemClock.sleep(400)
+        }
+        if (!pm.isInteractive) {
             shell("input keyevent 224") // KEYCODE_WAKEUP
             SystemClock.sleep(500)
         }
         if (km.isKeyguardLocked) {
             // 上滑出密码键盘。
-            shell("input swipe 540 2100 540 600 180")
+            retryShell(shell, "input swipe 540 2100 540 600 180")
             SystemClock.sleep(600)
         }
         if (!km.isKeyguardLocked) {
@@ -82,9 +88,9 @@ class ScreenUnlock(private val app: Context) {
         val pin = lockedPin() ?: return false
         // 数字键 KEYCODE_0..9 = 7..16，然后回车。
         val codes = pin.map { 7 + (it - '0') }
-        shell("input keyevent ${codes.joinToString(" ")}")
+        retryShell(shell, "input keyevent ${codes.joinToString(" ")}")
         SystemClock.sleep(500)
-        shell("input keyevent 66")
+        retryShell(shell, "input keyevent 66")
         SystemClock.sleep(1_000)
         val unlocked = !km.isKeyguardLocked
         if (unlocked) {
@@ -100,6 +106,14 @@ class ScreenUnlock(private val app: Context) {
         if (!wokenByUs) return
         wokenByUs = false
         runCatching { shell("input keyevent 26") } // KEYCODE_POWER
+    }
+
+    /** 通道刚断时第一条命令可能失败：等 400ms 重试一次。 */
+    private fun retryShell(shell: (String) -> Map<String, Any?>, command: String) {
+        val first = shell(command)
+        if (first["ok"] == true || first["started"] == true) return
+        SystemClock.sleep(400)
+        shell(command)
     }
 
     private fun acquireScreen(pm: PowerManager) {

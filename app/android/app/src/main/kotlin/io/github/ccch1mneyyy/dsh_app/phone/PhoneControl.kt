@@ -1600,8 +1600,13 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                             "WECHAT", "keep-alive start failed: ${it.javaClass.simpleName}",
                         )
                     }
+                // 亮屏锁：微信自动化期间屏幕必须亮着，熄屏会让通道/结果回执断掉。
+                @Suppress("DEPRECATION")
                 val wake = (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
-                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${app.packageName}:wechat-send")
+                    .newWakeLock(
+                        PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                        "${app.packageName}:wechat-send",
+                    )
                 wake.setReferenceCounted(false)
                 wake.acquire(WECHAT_WAKE_TIMEOUT_MS)
                 wechatWake = wake
