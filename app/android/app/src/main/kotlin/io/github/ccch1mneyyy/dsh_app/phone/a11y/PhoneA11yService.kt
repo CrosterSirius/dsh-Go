@@ -209,6 +209,7 @@ class PhoneA11yService : AccessibilityService() {
         val control = io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek() ?: return
         val live = control.liveTask() ?: return
         if (overlay?.ownsWindow(event.windowId) == true) return
+        Log.i(TAG, "blank tap candidate pkg=$pkg task=${live.id}")
         val token = ++blankTapToken
         val taskId = live.id
         mainHandler.postDelayed({
@@ -217,6 +218,7 @@ class PhoneA11yService : AccessibilityService() {
             val c = io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek() ?: return@postDelayed
             val task = c.liveTask() ?: return@postDelayed
             if (task.id != taskId) return@postDelayed
+            Log.i(TAG, "blank tap stop task=$taskId")
             c.stopShownTask("你点了屏幕空白处", taskId)
         }, 450L)
     }
