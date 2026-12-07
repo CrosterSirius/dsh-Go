@@ -60,6 +60,8 @@ class WechatSend(
     ) {
         private val target = WechatName.normalize(request.name)
         private lateinit var pinyin: String
+        /** 前台搜索阶段已经识别好的第一项，省得执行阶段再截图一次。 */
+        private var foregroundPick: WechatPick? = null
 
         fun result(ok: Boolean, objectMatched: Boolean = false, sent: Boolean = false,
                    confirmedBy: String? = null, failure: String? = null, objectName: String? = null) =
@@ -130,8 +132,36 @@ class WechatSend(
                 }
             } else {
                 // 一条 shell：打开微信 → 分辨率/前台校验 → 点搜索 → 清空 → 输入拼音。
-                val search = host.shell(searchCommand(pinyin), SEARCH_TIMEOUT_MS)
-                if (!search.ok) return Attempt(result(false, failure = searchFailure(search)))
+                // 备注里带标点时整名拼音可能搜不到：按整名/分段依次再搜。
+                var matchedPick: WechatPick? = null
+                var fallbackPick: WechatPick? = null
+                var lastFailure: String? = null
+                val variants = buildList {
+                    add(pinyin)
+                    if (request.pinyin == null) {
+                        for (variant in WechatPinyin.variants(request.name)) if (variant != pinyin) add(variant)
+                    }
+                }
+                for (variant in variants) {
+                    val search = host.shell(searchCommand(variant), SEARCH_TIMEOUT_MS)
+                    if (!search.ok) return Attempt(result(false, failure = searchFailure(search)))
+                    val read = scan(WechatDisplay.FOREGROUND)
+                    val pick = (read as? Scan.Found)?.pick
+                    if (pick == null) {
+                        lastFailure = (read as? Scan.Failed)?.reason
+                        continue
+                    }
+                    if (fallbackPick == null) fallbackPick = pick
+                    if (WechatName.equivalent(pick.normalized, target)) {
+                        matchedPick = pick
+                        break
+                    }
+                    // 名字没对上：记下这一项，继续试分段拼音。
+                    lastFailure = "第一项是「${clip(pick.text, 40)}」，不是「${clip(request.name, 40)}」"
+                }
+                foregroundPick = matchedPick ?: fallbackPick
+                if (foregroundPick == null)
+                    return Attempt(result(false, failure = lastFailure ?: "搜索后没有识别到第一项结果，未发送"))
             }
             if (!host.isCurrent()) return Attempt(result(false, failure = "任务已停止，未发送"))
 
@@ -156,7 +186,9 @@ class WechatSend(
                 )
             }
 
-            val first = when (val read = scan(display)) {
+            val first = if (display == WechatDisplay.FOREGROUND) {
+                foregroundPick ?: return Attempt(result(false, failure = "搜索后没有识别到第一项结果，未发送"))
+            } else when (val read = scan(display)) {
                 is Scan.Failed -> return Attempt(
                     result(false, failure = read.reason),
                     fallback = display == WechatDisplay.BACKGROUND,
@@ -663,6 +695,9 @@ object WechatName {
 /** 从 OCR 行里选出“540,465 这一行”的名称，并按最近的分组标题判定类型。 */
 object WechatResults {
     private const val TAP_ROW_SLACK = 16
+
+    /** 搜索结果里头像区的右边界：比它更靠左的文字都是头像字母/图标，不是名字。 */
+    private const val AVATAR_ZONE_RIGHT = 120
     private const val HEADER_LOOKBACK = 300
 
     fun first(lines: List<WechatOcrLine>): WechatPick? {
@@ -674,6 +709,10 @@ object WechatResults {
         val candidate = ordered
             .filter {
                 header(it.text) == null &&
+                    // 头像里的首字母（如「C」）在屏幕最左边，不是联系人名字：跳过左侧头像区。
+                    it.left >= AVATAR_ZONE_RIGHT &&
+                    // 单个字母/数字的行基本是头像字母，不做第一项。
+                    it.text.trim().length >= 2 &&
                     WechatSend.FIRST_RESULT_Y >= it.top - TAP_ROW_SLACK &&
                     WechatSend.FIRST_RESULT_Y <= it.bottom + TAP_ROW_SLACK
             }
