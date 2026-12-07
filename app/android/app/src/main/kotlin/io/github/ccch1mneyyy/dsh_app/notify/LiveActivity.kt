@@ -423,9 +423,10 @@ object LiveActivity {
             .setCategory(if (content.busy) Notification.CATEGORY_PROGRESS else Notification.CATEGORY_STATUS)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion(ctx, content, color))
-            .setContentIntent(openIntent(ctx, content))
             .setTimeoutAfter(timeoutFor(content.kind))
             .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        // 手机操控时胶囊只显示：点它不再回 App / 暂停任务（老板 2026-12-07）。
+        openIntent(ctx, content)?.let(builder::setContentIntent)
         val since = content.sinceMs
         if (since != null && !content.ending) {
             builder.setWhen(since).setShowWhen(true).setUsesChronometer(true)
@@ -467,11 +468,10 @@ object LiveActivity {
         return builder.build()
     }
 
-    private fun openIntent(ctx: Context, c: LiveContent): PendingIntent {
-        // Phone control: 回到 DSH Go, pausing a task on the person's own screen first.
-        if (c.kind == LiveContent.Kind.PHONE && c.phoneTaskId != null) {
-            return PendingIntent.getService(ctx, ID + 2, DshService.phoneBackIntent(ctx, c.phoneTaskId), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
+    private fun openIntent(ctx: Context, c: LiveContent): PendingIntent? {
+        // 手机操控：胶囊不设点击动作。点一下会回 App 并在你屏幕上先暂停任务，看起来就是
+        // 「点哪都退出」；老板 2026-12-07 要求去掉。回 App / 暂停仍在悬浮条和 App 里。
+        if (c.kind == LiveContent.Kind.PHONE) return null
         val session = c.sessionId
         val host = c.host
         if (session != null && host != null) return ChatNotifier(ctx).sessionIntent(session, host, "live", c.eventId, ID)
