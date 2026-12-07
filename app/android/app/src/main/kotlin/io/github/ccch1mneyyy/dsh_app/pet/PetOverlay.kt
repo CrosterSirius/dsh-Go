@@ -2332,7 +2332,7 @@ internal object PetOverlay {
                     if (askView === view) view.setStatus(AppStrings.get(app, R.string.pet_ask_not_heard), error = true)
                 }
             } },
-            context = context,
+            context = app,
         )
         val mic = MicArbiter.beginDictation()
         if (!runCatching { r.start() }.getOrDefault(false)) {
