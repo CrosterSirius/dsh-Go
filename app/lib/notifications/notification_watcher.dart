@@ -278,8 +278,8 @@ class NotificationWatcher {
     await _log('decision begin batch=$batch');
     await VoiceAssistantTts.speakBlocking(
       batch > 1
-          ? '共 $batch 条，最新一条念完了。我建议回：$suggestion。要发这条就说发送。'
-          : '我建议回：$suggestion。要发这条就说发送。',
+          ? '共 $batch 条，最新一条念完了。我建议回：$suggestion。要发建议就说「可以发送」；发别的内容就把话说完再讲「发送」。'
+          : '我建议回：$suggestion。要发建议就说「可以发送」；发别的内容就把话说完再讲「发送」。',
     );
     await _log('suggestion spoken');
     await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
@@ -289,7 +289,7 @@ class NotificationWatcher {
     await _log('confirm listen begin');
     String? heardRaw;
     try {
-      heardRaw = await _ref.read(yoyoVoiceServiceProvider).listenForConfirmation();
+      heardRaw = await _ref.read(yoyoVoiceServiceProvider).listenForConfirmation(window: const Duration(seconds: 8));
     } on Object catch (e) {
       await _log('confirm listen error: $e');
       heardRaw = null;
@@ -305,14 +305,24 @@ class NotificationWatcher {
       return;
     }
     String? outgoing;
-    final change = RegExp(r'(?:改成|换成|回(?:他|她)|说)\s*[:：]?\s*(.+)').firstMatch(heard);
-    if (change != null) {
+    // 1) 明确“可以发送”（或旧的 发送/发吧）= 发建议的那条。
+    final plainSend = RegExp(
+      r'^(?:好[，,]?\s*)?(?:可以发送|发送|发出去|发吧|就发|发给他|发给她|就这样发)[。！!，,]*$',
+    );
+    final change = RegExp(r'(?:改成|换成|回(?:他|她)|就说|说)\s*[:：]?\s*(.+)').firstMatch(heard);
+    if (plainSend.hasMatch(heard)) {
+      outgoing = suggestion;
+    } else if (change != null) {
       outgoing = change
           .group(1)!
-          .replaceAll(RegExp(r'(?:然后)?(?:发给他|发给她|发送|发出去).*$'), '')
+          .replaceAll(RegExp(r'(?:然后)?(?:发给他|发给她|发送|发出去|就发|发吧).*$'), '')
           .trim();
-    } else if (RegExp(r'发送|发出去|发给他|发给她|就发|发吧').hasMatch(heard)) {
-      outgoing = suggestion;
+    } else {
+      // 2) “<内容> 发送”：说了自己的话再讲发送 → 发这段自定义内容，不发建议。
+      final custom = RegExp(r'^(.*?)(?:[，,。]?\s*(?:然后)?(?:发送|发出去|发给他|发给她|就发|发吧))[。！!]*$').firstMatch(heard);
+      if (custom != null) {
+        outgoing = custom.group(1)!.replaceAll(RegExp(r'^(?:改成|换成|回(?:他|她)|就说|说)\s*[:：]?\s*'), '').trim();
+      }
     }
     if (outgoing == null || outgoing.isEmpty) {
       unawaited(VoiceAssistantTts.speakReply('没听清，先没发。'));
