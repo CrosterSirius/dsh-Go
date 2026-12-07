@@ -254,9 +254,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     }
 
     /**
-     * Wait a few seconds before the cue: a Bluetooth/headphone audio path wakes on the
-     * first sound and would otherwise clip the start of a 0.3 s knock. If the turn has
-     * already moved on (the person spoke, the panel went away), the cue is skipped.
+     * 悬浮窗出现后 0.5 秒响提示音。蓝牙/耳机音频通道刚起来时可能会削掉开头一点，
+     * 但老板要求尽快提示；如果提示音被吞掉再调大音量或用耳机侧提示。
      */
     private fun scheduleReadyCue(at: Int) {
         cancelReadyCue()
@@ -626,7 +625,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         private var nextSession = 0
         private val TERMINAL_PHASES = setOf("done", "error", "stopped", "learned", "fallback")
 
-        /** A few seconds for the headphone audio path to settle before the cue plays. */
-        private const val READY_CUE_DELAY_MS = 2_500L
+        /** 悬浮窗出来后 0.5 秒就放提示音：老板不用等两秒多。 */
+        private const val READY_CUE_DELAY_MS = 500L
     }
 }
