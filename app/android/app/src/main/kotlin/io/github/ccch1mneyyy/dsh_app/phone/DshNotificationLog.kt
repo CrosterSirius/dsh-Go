@@ -43,6 +43,8 @@ class DshNotificationLog : NotificationListenerService() {
                 append("\"app\":\"").append(escape(app)).append("\",")
                 append("\"title\":\"").append(escape(title)).append("\",")
                 append("\"text\":\"").append(escape(text)).append("\"")
+                append(",\"cat\":\"").append(escape(n.category ?: "")).append("\"")
+                append(",\"chan\":\"").append(escape(n.channelId ?: "")).append("\"")
                 if (lines.isNotEmpty()) {
                     append(",\"lines\":[").append(lines.joinToString(",") { "\"" + escape(it) + "\"" }).append(']')
                 }

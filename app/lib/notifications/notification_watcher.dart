@@ -27,6 +27,16 @@ const _watchPackages = {
   'com.android.mms', // 短信
 };
 
+/// 来电通知：这些包的响铃/来电通知由语音助手播报并听后决定接/挂。
+const _callPackages = {
+  'com.hihonor.incallui',
+  'com.hihonor.contacts',
+  'com.hihonor.phone',
+  'com.android.incallui',
+  'com.android.dialer',
+  'com.google.android.dialer',
+};
+
 final notificationWatchProvider = Provider<NotificationWatcher>((ref) {
   final watcher = NotificationWatcher(ref);
   ref.onDispose(watcher.stop);
@@ -45,6 +55,7 @@ class NotificationWatcher {
   String _recentContent = '';
   DateTime? _recentContentAt;
   final List<_Notice> _pending = <_Notice>[];
+  DateTime? _lastCallAt;
   bool _processing = false;
   bool _ticking = false;
 
@@ -95,6 +106,16 @@ class NotificationWatcher {
         final title = (map['title']?.toString() ?? '').trim();
         final text = (map['text']?.toString() ?? '').trim();
         if (title.isEmpty && text.isEmpty) continue;
+        final category = map['cat']?.toString() ?? '';
+        final isCall = category == 'call' || _callPackages.contains(pkg);
+        if (isCall) {
+          final key = '$ts|$pkg|$title|$text';
+          if (!_seen.add(key)) continue;
+          if (_seen.length > 800) _seen.clear();
+          if (RegExp(r'未接|missed|已挂断|已结束').hasMatch('$title$text')) continue;
+          unawaited(_handleIncomingCall(title, text));
+          continue;
+        }
         final key = '$ts|$pkg|$title|$text';
         if (!_seen.add(key)) continue;
         if (_seen.length > 800) _seen.clear();
@@ -127,6 +148,49 @@ class NotificationWatcher {
       }
     } finally {
       _ticking = false;
+    }
+  }
+
+  /// 来电：先念是谁来电，再听 8 秒——说“接听电话”接、说“挂断电话”挂。
+  Future<void> _handleIncomingCall(String title, String text) async {
+    final now = DateTime.now();
+    final last = _lastCallAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 45)) return;
+    _lastCallAt = now;
+    final caller = title.trim().isEmpty ? '未知号码' : title.trim();
+    await _log('call incoming caller=$caller text=${text.length}');
+    final loud = await _headphonesConnected();
+    await _log('call headphones=$loud');
+    if (!loud) return;
+    await VoiceAssistantTts.speakBlocking('$caller 来电话了。要接就说接听电话，要挂就说挂断电话。');
+    await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    final heardRaw = await _ref
+        .read(yoyoVoiceServiceProvider)
+        .listenForConfirmation(window: const Duration(seconds: 8));
+    final heard = (heardRaw ?? '').trim();
+    await _log('call heard="${heard.length > 30 ? '${heard.substring(0, 30)}…' : heard}"');
+    if (heard.isEmpty) return;
+    if (RegExp(r'挂断|挂掉|挂电|不接|拒接|别接|挂').hasMatch(heard)) {
+      await _sendShellKey('6');
+      unawaited(VoiceAssistantTts.speakReply('挂了。'));
+      return;
+    }
+    if (RegExp(r'接听|接电|接下|接通|接$|^接').hasMatch(heard)) {
+      await _sendShellKey('5');
+      unawaited(VoiceAssistantTts.speakReply('接了。'));
+    }
+  }
+
+  /// 用 Shizuku shell 送系统电话键：5=接听，6=挂断。
+  Future<void> _sendShellKey(String keyCode) async {
+    try {
+      await const MethodChannel('dsh/yoyo_voice').invokeMapMethod<String, Object?>('runTool', {
+        'name': 'android_shell',
+        'args': {'command': 'input keyevent $keyCode'},
+      });
+    } on Object catch (e) {
+      await _log('call key error: $e');
     }
   }
 
