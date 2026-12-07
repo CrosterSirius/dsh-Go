@@ -340,11 +340,8 @@ class NotificationWatcher {
   /// 念出总结和唯一一条建议回复，放提示音，等 5 秒：说“发送”就发；“改成…”换内容；“算了”不发。
   Future<void> _offerReplyDecision(String app, String contact, int batch, String suggestion) async {
     await _log('decision begin batch=$batch');
-    await VoiceAssistantTts.speakBlocking(
-      batch > 1
-          ? '共 $batch 条，最新一条念完了。我建议回：$suggestion。要发建议就说「可以发送」；发别的内容就把话说完再讲「发送」。'
-          : '我建议回：$suggestion。要发建议就说「可以发送」；发别的内容就把话说完再讲「发送」。',
-    );
+    // 只说建议本身，不再解释口令；说完直接提示音等指令。
+    await VoiceAssistantTts.speakBlocking('建议回：$suggestion。');
     await _log('suggestion spoken');
     await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
     // 提示音本身 1 秒多，等它放完再开麦，别把提示音录进去。
