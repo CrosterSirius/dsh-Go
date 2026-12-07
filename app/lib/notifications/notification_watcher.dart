@@ -248,7 +248,11 @@ class NotificationWatcher {
   /// 念出总结和唯一一条建议回复，放提示音，等 5 秒：说“发送”就发；“改成…”换内容；“算了”不发。
   Future<void> _offerReplyDecision(String app, String contact, int batch, String suggestion) async {
     await _log('decision begin batch=$batch');
-    await VoiceAssistantTts.speakBlocking(batch > 1 ? '共 $batch 条，最新一条念完了。建议回：$suggestion。' : '建议回：$suggestion。');
+    await VoiceAssistantTts.speakBlocking(
+      batch > 1
+          ? '共 $batch 条，最新一条念完了。我建议回：$suggestion。要发这条就说发送。'
+          : '我建议回：$suggestion。要发这条就说发送。',
+    );
     await _log('suggestion spoken');
     await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
     // 提示音本身 1 秒多，等它放完再开麦，别把提示音录进去。
@@ -365,8 +369,8 @@ class _ServerReplySuggester {
       final baseline = before.events.isEmpty ? 0 : before.events.map((e) => e.seq).reduce((a, b) => a > b ? a : b);
       final text = '你在帮老板处理微信消息。好友「$contact」刚发来：\n'
           '${messages.map((m) => '· $m').join('\n')}\n\n'
-          '请只输出一条可以直接发出去的微信回复（不超过 20 个字），'
-          '不要解释、不要引号、不要换行、不要加名字前缀。';
+          '只输出恰好一条可以直接发出去的微信回复（不超过 20 个字）：'
+          '不要给多个选项、不要编号、不要解释、不要引号、不要换行、不要加名字前缀。';
       await client.prompt(sessionId, text, mode: PromptMode.queue);
       while (DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -407,10 +411,16 @@ class _ServerReplySuggester {
 
   static String _clean(String raw) {
     var text = raw.trim();
-    text = text.replaceAll(RegExp(r'^["“「\-\s]+|["”」\s]+$'), '');
-    final firstLine = text.split(RegExp(r'\n')).first.trim();
-    text = firstLine.isEmpty ? text : firstLine;
-    if (text.length > 60) text = '${text.substring(0, 60)}…';
+    // 只要一条：取第一行、去掉编号/项目符号/引号/“建议回复：”前缀。
+    text = text.split(RegExp(r'\n')).first.trim();
+    text = text.replaceAll(RegExp(r'^(?:建议(?:回复|回)?\s*[:：]\s*|[-*•]\s*|\d+[.、)]\s*)'), '').trim();
+    text = text.replaceAll(RegExp(r'^["“「\'']+|["”」\'']+$'), '').trim();
+    // 模型偶尔给“A，或者B”“A / B”：只留第一种说法。
+    final alt = RegExp(r'\s*(?:或者|或是|也可以|另一条|备选|\s/\s)').firstMatch(text);
+    if (alt != null && alt.start > 0) text = text.substring(0, alt.start).trim();
+    final sentence = RegExp(r'[。！？!?]').firstMatch(text);
+    if (sentence != null && sentence.start >= 2) text = text.substring(0, sentence.start).trim();
+    if (text.length > 40) text = '${text.substring(0, 40)}…';
     return text;
   }
 }
