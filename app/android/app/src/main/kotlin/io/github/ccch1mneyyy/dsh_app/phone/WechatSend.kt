@@ -150,18 +150,22 @@ class WechatSend(
                     for (attempt in 0 until 2) {
                         if (attempt > 0) host.shell("sleep 0.35", 2_000)
                         pick = (scan(WechatDisplay.FOREGROUND) as? Scan.Found)?.pick
-                        if (pick != null && WechatName.equivalent(pick!!.normalized, target)) break
+                        if (pick != null &&
+                            (WechatName.equivalent(pick!!.normalized, target) || WechatName.close(pick!!.normalized, target))
+                        ) break
                     }
                     if (pick == null) {
                         lastFailure = "搜索结果里没有识别到目标联系人"
                         continue
                     }
                     if (fallbackPick == null) fallbackPick = pick
-                    if (WechatName.equivalent(pick!!.normalized, target)) {
+                    if (WechatName.equivalent(pick!!.normalized, target) || WechatName.close(pick!!.normalized, target)) {
                         matchedPick = pick
                         break
                     }
                     lastFailure = "第一项是「${clip(pick!!.text, 40)}」，不是「${clip(request.name, 40)}」"
+                    // 已经有候选了就别再重打搜索词（老板看到会以为卡住），交给确认流程。
+                    break
                 }
                 foregroundPick = matchedPick ?: fallbackPick
                 if (foregroundPick == null)
@@ -200,7 +204,8 @@ class WechatSend(
                 is Scan.Found -> read.pick
             }
             val objectName = clip(first.text, 60)
-            val matched = WechatName.equivalent(first.normalized, target)
+            val matched = WechatName.equivalent(first.normalized, target) ||
+                WechatName.close(first.normalized, target)
             var confirmedBy: String? = null
             var announced = first
 
@@ -699,6 +704,28 @@ object WechatName {
     /** OCR pairs this phone confuses consistently (observed 件→作 on WeChat titles).
      *  Exactly one confused character may differ; anything more still fails closed. */
     private val confused: Map<Char, Set<Char>> = mapOf('件' to setOf('作'), '作' to setOf('件'))
+
+    /** OCR 偶尔多认/错认一个字：长度差 ≤1 且编辑距离 ≤1（长名字允许 2）视为同一人。 */
+    fun close(a: String, b: String): Boolean {
+        if (a == b) return true
+        if (a.isEmpty() || b.isEmpty()) return false
+        val longer = if (a.length >= b.length) a else b
+        val shorter = if (a.length >= b.length) b else a
+        if (longer.length - shorter.length > 1) return false
+        if (shorter.length < 3) return false
+        var previous = IntArray(shorter.length + 1) { it }
+        for (i in 1..longer.length) {
+            val current = IntArray(shorter.length + 1)
+            current[0] = i
+            for (j in 1..shorter.length) {
+                val cost = if (longer[i - 1] == shorter[j - 1]) 0 else 1
+                current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            }
+            previous = current
+        }
+        val limit = if (longer.length >= 7) 2 else 1
+        return previous[shorter.length] <= limit
+    }
 
     fun equivalent(a: String, b: String): Boolean {
         if (a == b) return true
