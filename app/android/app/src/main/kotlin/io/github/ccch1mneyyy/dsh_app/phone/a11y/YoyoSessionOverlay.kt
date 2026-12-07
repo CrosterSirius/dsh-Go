@@ -49,6 +49,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private var detail: TextView? = null
     private var stop: TextView? = null
     private var bar: RainbowWave? = null
+    /** 窗口是否会把触摸吃掉；执行手机操作时必须放行，否则底部输入框/发送键点不到。 */
+    private var touchable = true
 
     private var recorder: WavRecorder? = null
     private val readySound = VoiceReadySound(service)
@@ -367,6 +369,19 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         hide()
     }
 
+    /** 语音面板在执行手机操作时不能挡住屏幕底部的输入框/发送键：切成不可触摸窗口再点。 */
+    private fun setTouchable(next: Boolean) {
+        if (touchable == next) return
+        touchable = next
+        val view = root ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        params.flags = if (next) base else base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { wm?.updateViewLayout(view, params) }
+        YoyoLog.write("S2", "panel touchable=$next")
+    }
+
     fun setStatus(text: String, detailText: String, phase: String) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             main.post { setStatus(text, detailText, phase) }
@@ -382,6 +397,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         }
         if (phase == "error") status?.setTextColor(Color.parseColor("#FF9B9B")) else status?.setTextColor(Color.WHITE)
         terminal = phase in TERMINAL_PHASES
+        // 执行/识别期间面板不接收触摸，让微信等应用的底部按键能点到；听和结果时可点停止/关闭。
+        setTouchable(phase in setOf("listening", "hearing", "done", "learned", "error", "stopped", "fallback"))
         // 波形跟着状态走：听/执行时呼吸，结束后停住压暗。
         bar?.active = !terminal
         if (terminal) bar?.level = 0f
