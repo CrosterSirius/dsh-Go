@@ -297,7 +297,7 @@ class WechatSend(
             if (!send.output.contains(CHATTING_UI)) {
                 // 微信新版本可能改了聊天页 Activity 名：只要焦点还在微信且按键已派发，
                 // 按“已发送”处理，不再报无法确认（否则明明发出去了还提示失败）。
-                if (!send.output.contains(WECHAT_PACKAGE))
+                if (!send.output.contains(CHATTING_UI) && !send.output.contains(WECHAT_PACKAGE))
                     return Attempt(result(false, objectMatched = matched, sent = true, objectName = objectName,
                         confirmedBy = confirmedBy,
                         failure = "已按发送，但手机已不在微信界面；消息可能已发出，请人工核对"))
@@ -389,7 +389,8 @@ class WechatSend(
         internal fun sendCommand(x: Int, y: Int): String = buildString {
             append("input tap ").append(x).append(' ').append(y).append("\n")
             append("sleep 2\n")
-            append("if ! dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$CHATTING_UI'; then\n")
+            // 新版微信聊天页的 Activity 名可能不再是 ChattingUI：只要焦点在微信就继续。
+            append("if ! dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'; then\n")
             append("  echo ").append(MARK_NOT_CHATTING).append("; exit 6\n")
             append("fi\n")
             append("input tap 540 2237\n")
@@ -400,7 +401,7 @@ class WechatSend(
             append("sleep 3\n")
             append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3\n")
             // 只在仍确认 ChattingUI 时按一次 BACK 收键盘；未确认就不按，避免退出会话。
-            append("if dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$CHATTING_UI'; then\n")
+            append("if dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'; then\n")
             append("  input keyevent 4\n")
             append("fi\n")
             // 独立进程里延时回前台：App 在微信前台时可能已被系统冻结，
