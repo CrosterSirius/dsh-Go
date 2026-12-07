@@ -455,7 +455,7 @@ class _ServerReplySuggester {
   _ServerReplySuggester(this._ref);
 
   final Ref _ref;
-  static const _prefKey = 'notifSuggestionSessionId';
+  static const _prefKey = 'notifSuggestionSessionIdV2';
 
   String? _sessionId;
   DateTime? _lastCallAt;
@@ -474,10 +474,13 @@ class _ServerReplySuggester {
       final sessionId = await _ensureSession(client, deadline);
       final before = await client.history(sessionId, throughSeq: 1 << 31, maxMessages: 2);
       final baseline = before.events.isEmpty ? 0 : before.events.map((e) => e.seq).reduce((a, b) => a > b ? a : b);
-      final text = '你在帮老板处理微信消息。好友「$contact」刚发来：\n'
+      final text = '老板微信上，「$contact」刚发来这些消息：\n'
           '${messages.map((m) => '· $m').join('\n')}\n\n'
-          '只输出恰好一条可以直接发出去的微信回复（不超过 20 个字）：'
-          '不要给多个选项、不要编号、不要解释、不要引号、不要换行、不要加名字前缀。';
+          '请以老板本人的口吻，回一条能直接发到微信里的话：\n'
+          '- 先看懂对方在说什么、要干什么；问问题就回答问题，约事就接住具体时间/地点，别答非所问；\n'
+          '- 具体、简短、口语，像微信聊天（一般 6~20 个字），不要“收到”“知道了”这种空话；\n'
+          '- 如果对方只是通知/寒暄，就自然接一句；实在不用回也不要硬编；\n'
+          '- 只输出这一条回复本身：不要多个选项、不要编号、不要解释、不要引号、不要换行、不要加名字前缀。';
       await client.prompt(sessionId, text, mode: PromptMode.queue);
       while (DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -506,7 +509,11 @@ class _ServerReplySuggester {
         _sessionId = stored;
         return stored;
       }
-      final created = await client.createSession(agentPreset: 'minimal');
+      // 用语音助手项目工作区 + 标准预设：那里有老板的人设/语气说明，建议才像人话。
+      final created = await client.createSession(
+        cwd: '/root/projects/voice-assistant',
+        agentPreset: 'standard',
+      );
       _sessionId = created.sessionId;
       unawaited(prefs.setString(_prefKey, created.sessionId));
       unawaited(client.renameSession(created.sessionId, '通知建议').then((_) {}, onError: (Object _) {}));
