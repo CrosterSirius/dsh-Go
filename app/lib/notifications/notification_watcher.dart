@@ -136,10 +136,33 @@ class NotificationWatcher {
     }
   }
 
+  /// 按消息内容给一条尽量贴合的回复建议；识别不出意图时给最中性的那句。
   static String _suggestReply(String text) {
-    if (text.contains('?') || text.contains('？')) return '等我看一下，马上回你';
-    if (RegExp(r'小心|注意|早点|回来|到家').hasMatch(text)) return '知道了';
-    return '收到，我看到了';
+    final t = text.trim();
+    if (t.isEmpty) return '好的';
+    if (RegExp(r'谢谢|多谢|感谢').hasMatch(t)) return '不客气～';
+    if (RegExp(r'^(哈哈|呵呵|hhh|233)|[哈哈]{2,}').hasMatch(t)) return '哈哈，笑死';
+    if (RegExp(r'在吗|在不在|忙吗|在么').hasMatch(t)) return '在的';
+    if (RegExp(r'[?？]$|吗[?？]?$|呢[?？]?$|什么|怎么|几点|在哪|哪里|多少钱|为什么|是不是').hasMatch(t)) {
+      return '我看看，马上回你';
+    }
+    if (RegExp(r'一起|约|聚|吃饭|吃个|喝|玩|出来|过来|来不|去不').hasMatch(t)) {
+      return '好呀，什么时候？';
+    }
+    if (RegExp(r'帮|麻烦|拜托|能不能|可以帮我|弄一下|搞一下|发我|传我|看一下|确认一下').hasMatch(t)) {
+      return '行，我看一下';
+    }
+    if (RegExp(r'明天|今天|晚上|中午|周末|后天|点前|点后|点半|点整').hasMatch(t)) {
+      return '好，我记一下时间';
+    }
+    if (RegExp(r'到了|到了吗|快到了|出发|在路上|接我|接一下').hasMatch(t)) {
+      return '好，我马上到';
+    }
+    if (RegExp(r'注意|小心|早点|休息|多穿|别忘|记得').hasMatch(t)) return '知道啦，谢谢';
+    if (RegExp(r'文件|方案|报告|会议|资料|文档|合同|表格|审批|报销').hasMatch(t)) return '好，我处理一下';
+    if (RegExp(r'收到|好的|好滴|知道了|明白了|嗯嗯|ok', caseSensitive: false).hasMatch(t)) return '好';
+    if (t.length > 30) return '我看到了，想一下回你';
+    return '好的，我看看';
   }
 
   /// 通知按“一条一条念”的节奏处理：读的时候新来的接在后面；
