@@ -202,7 +202,7 @@ class PhoneA11yService : AccessibilityService() {
      * 点到 App 内容（VIEW_CLICKED/TEXT/SCROLL/窗口切换）会取消这次待停。
      */
     private fun maybeStopOnBlankTap(event: AccessibilityEvent) {
-        if (InjectGuard.active() || OverlayTouchGuard.recent()) return
+        if (injectGuard.active() || OverlayTouchGuard.recent()) return
         val pkg = event.packageName?.toString()
         // DSH 自己的悬浮窗 / 系统通知栏不算空白屏幕。
         if (pkg == packageName || pkg == "com.android.systemui") return
@@ -213,7 +213,7 @@ class PhoneA11yService : AccessibilityService() {
         val taskId = live.id
         mainHandler.postDelayed({
             if (token != blankTapToken) return@postDelayed
-            if (InjectGuard.active() || OverlayTouchGuard.recent()) return@postDelayed
+            if (injectGuard.active() || OverlayTouchGuard.recent()) return@postDelayed
             val c = io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek() ?: return@postDelayed
             val task = c.liveTask() ?: return@postDelayed
             if (task.id != taskId) return@postDelayed
