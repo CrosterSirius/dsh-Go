@@ -365,6 +365,22 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
                     }) { complete(result, it) }
                 }
             }
+            "screenUnlockStatus" -> result.success(ScreenUnlock(appContext).status())
+            "setScreenUnlockPin" -> result.success(ScreenUnlock(appContext).setPin(call.argument<String>("pin").orEmpty()))
+            "clearScreenUnlockPin" -> {
+                ScreenUnlock(appContext).clearPin()
+                result.success(true)
+            }
+            "setScreenUnlockEnabled" -> {
+                val unlock = ScreenUnlock(appContext)
+                val on = call.argument<Boolean>("enabled") == true
+                if (on && !unlock.hasPin) {
+                    result.success(false)
+                } else {
+                    unlock.setEnabled(on)
+                    result.success(true)
+                }
+            }
             "openAccessibilitySettings" -> result.success(startActivity(control.accessibilitySettingsIntent()))
             "openAppDetails" -> result.success(startActivity(control.appDetailsIntent()))
             "testScreen" -> async(result) { control.testScreen() }

@@ -524,6 +524,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
                   onTap: () => _push(const PhoneDndPage()),
                 ),
                 if (PhoneSkillBanner.supported) const _SkillsRow(),
+                const _ScreenUnlockRow(),
               ],
             ),
             gap,
@@ -1167,6 +1168,125 @@ class _SkillsRow extends ConsumerWidget {
       onTap: () =>
           Navigator.of(context)
               .push(MaterialPageRoute<void>(builder: (_) => PhoneSkillsPage(drafts: drafts > 0 && skills == 0))),
+    );
+  }
+}
+
+/// 息屏/锁屏时自动亮屏解锁执行任务（PIN 用 Android Keystore 加密存在本机）。
+class _ScreenUnlockRow extends ConsumerStatefulWidget {
+  const _ScreenUnlockRow();
+
+  @override
+  ConsumerState<_ScreenUnlockRow> createState() => _ScreenUnlockRowState();
+}
+
+class _ScreenUnlockRowState extends ConsumerState<_ScreenUnlockRow> {
+  bool _enabled = false;
+  bool _hasPin = false;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    final status = await ref.read(phoneChannelProvider).screenUnlockStatus();
+    if (!mounted) return;
+    setState(() {
+      _enabled = status.enabled;
+      _hasPin = status.hasPin;
+      _loaded = true;
+    });
+  }
+
+  Future<void> _edit() async {
+    final channel = ref.read(phoneChannelProvider);
+    final controller = TextEditingController();
+    var enable = _enabled || !_hasPin;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('息屏自动解锁'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('息屏或锁屏时，DSH 会自己亮屏并输入你的锁屏密码来执行任务，结束后再按电源键熄屏。\n\n密码只用 Android Keystore 加密保存在本机。'),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: enable,
+                onChanged: (value) => setDialogState(() => enable = value ?? false),
+                title: const Text('启用息屏执行任务'),
+              ),
+              TextField(
+                controller: controller,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: 12,
+                decoration: InputDecoration(
+                  labelText: _hasPin ? '锁屏密码（留空则不修改）' : '锁屏密码',
+                  helperText: '4~12 位数字',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await channel.clearScreenUnlockPin();
+                if (context.mounted) Navigator.of(context).pop(true);
+              },
+              child: const Text('清除密码'),
+            ),
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
+            FilledButton(
+              onPressed: () async {
+                final pin = controller.text.trim();
+                if (pin.isNotEmpty && !await channel.setScreenUnlockPin(pin)) {
+                  if (context.mounted) Navigator.of(context).pop(false);
+                  return;
+                }
+                await channel.setScreenUnlockEnabled(enable);
+                if (context.mounted) Navigator.of(context).pop(true);
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (saved == true) await _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListPageRow(
+      icon: AppIcons.phoneControl,
+      title: '息屏自动解锁',
+      subtitle: !_loaded
+          ? '检查中…'
+          : _enabled
+          ? '已开启：息屏/锁屏也会执行，结束自动熄屏'
+          : _hasPin
+          ? '已保存密码，未开启'
+          : '未设置',
+      onTap: _edit,
+      trailing: Switch(
+        value: _enabled,
+        onChanged: (value) async {
+          if (value && !_hasPin) {
+            await _edit();
+            return;
+          }
+          await ref.read(phoneChannelProvider).setScreenUnlockEnabled(value);
+          await _reload();
+        },
+      ),
     );
   }
 }

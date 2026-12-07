@@ -270,7 +270,11 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         })
     internal val operatorBridge = PhoneOperatorBridge(SystemClock::elapsedRealtime, trace.processId)
     private val flutterPrefs = app.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-    private val server = McpServer(PhoneToolCatalog.listJson(), { name, args, _ -> sessions.run(sessions.admit(null), name, args) }, SERVER_VERSION,
+    private val screenUnlock = ScreenUnlock(app)
+    private val server = McpServer(PhoneToolCatalog.listJson(), { name, args, _ ->
+        ensureScreenUnlocked()
+        sessions.run(sessions.admit(null), name, args)
+    }, SERVER_VERSION,
         diagnostics = { args, caller -> trace.call(null, caller, DiagnosticsTool.NAME, SystemClock.elapsedRealtime()) {
             RuntimeController.get(app).diagnosticsTool.call(args, caller)
         } }, unavailableTool = ::unavailableTool)
@@ -389,6 +393,33 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             return mapOf("ok" to !out.isError, "text" to out.text)
         } finally {
             controlVoiceGlowChanged(false)
+        }
+    }
+
+    /** 息屏/锁屏时若配置了锁屏 PID，先用 shell 亮屏解锁再执行任务。 */
+    internal fun ensureScreenUnlocked() {
+        if (!screenUnlock.enabled()) return
+        try {
+            val km = app.getSystemService(KeyguardManager::class.java)
+            val pm = app.getSystemService(PowerManager::class.java)
+            if (km != null && pm != null && pm.isInteractive && !km.isKeyguardLocked) return
+            val ok = screenUnlock.ensureUnlocked { command ->
+                shell.execute(-1L, command, 8_000L, { true }, { _, _ -> Decision.ALLOW_ONCE })
+            }
+            logger("[dsh-app] screen unlock: $ok")
+        } catch (e: Exception) {
+            logger("[dsh-app] screen unlock failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** 任务结束后按需熄屏。 */
+    private fun relockScreenIfWoken() {
+        try {
+            screenUnlock.relockIfWoken { command ->
+                shell.execute(-1L, command, 5_000L, { true }, { _, _ -> Decision.ALLOW_ONCE })
+            }
+        } catch (_: Exception) {
+            // 熄屏失败不影响任务结果。
         }
     }
 
@@ -1034,6 +1065,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                     voiceGlow = false
                     PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
                     io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)
+                    relockScreenIfWoken()
                 }
             }
             // Always enqueue: an old displayed status may be stale after B became selected.

@@ -1758,6 +1758,24 @@ class PhoneChannel {
     }
   }
 
+  /// 息屏自动解锁（用保存的锁屏 PIN）：状态、设置/清除 PIN、开关。
+  Future<({bool enabled, bool hasPin})> screenUnlockStatus() async {
+    try {
+      final map = await _methods.invokeMapMethod<Object?, Object?>('screenUnlockStatus');
+      return (enabled: map?['enabled'] == true, hasPin: map?['hasPin'] == true);
+    } on MissingPluginException {
+      return (enabled: false, hasPin: false);
+    } on PlatformException {
+      return (enabled: false, hasPin: false);
+    }
+  }
+
+  Future<bool> setScreenUnlockPin(String pin) => _bool('setScreenUnlockPin', {'pin': pin});
+
+  Future<bool> clearScreenUnlockPin() => _bool('clearScreenUnlockPin');
+
+  Future<bool> setScreenUnlockEnabled(bool enabled) => _bool('setScreenUnlockEnabled', {'enabled': enabled});
+
   Future<bool> _bool(String method, [Object? args]) async {
     try {
       return await _methods.invokeMethod<bool>(method, args) ?? false;
