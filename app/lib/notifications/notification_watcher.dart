@@ -293,16 +293,10 @@ class NotificationWatcher {
           await VoiceAssistantTts.speakBlocking(speech);
         }
       }
-      if (batch > 0 && loud && contact.isNotEmpty) {
-        // 先让服务端模型按上下文生成一条像样的回复建议；连不上/超时才用本地规则兜底。
-        var suggestion = _suggestReply(latest);
-        final fromModel = await _ServerReplySuggester(_ref).suggest(
-          contact: contact,
-          messages: rawMessages,
-        );
-        if (fromModel != null && fromModel.trim().isNotEmpty) suggestion = fromModel.trim();
-        await _log('batch done n=$batch suggestion=$suggestion');
-        await _offerReplyDecision(lastApp, contact, batch, suggestion);
+      // 2026-12-07 老板要求先取消“建议回复/语音确认发送”：先只朗读+转发，
+      // 等他整理聊天记录做语气参考后再说。_offerReplyDecision 代码保留备用。
+      if (batch > 0 && loud) {
+        await _log('batch done n=$batch (suggestion disabled)');
       }
       if (parts.isNotEmpty) {
         try {
