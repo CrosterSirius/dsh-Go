@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -177,6 +178,7 @@ class NotificationWatcher {
       var contact = '';
       var latest = '';
       final parts = <String>[];
+      final rawMessages = <String>[];
       while (_pending.isNotEmpty) {
         final notice = _pending.removeAt(0);
         if (notice.sms) {
@@ -186,6 +188,7 @@ class NotificationWatcher {
           continue;
         }
         lastApp = notice.app;
+        if (notice.text.isNotEmpty) rawMessages.add(notice.text);
         if (batch == 0) {
           loud = await _headphonesConnected();
           await _log('headphones=$loud');
@@ -203,7 +206,13 @@ class NotificationWatcher {
         }
       }
       if (batch > 0 && loud && contact.isNotEmpty) {
-        final suggestion = _suggestReply(latest);
+        // 先让服务端模型按上下文生成一条像样的回复建议；连不上/超时才用本地规则兜底。
+        var suggestion = _suggestReply(latest);
+        final fromModel = await _ServerReplySuggester(_ref).suggest(
+          contact: contact,
+          messages: rawMessages,
+        );
+        if (fromModel != null && fromModel.trim().isNotEmpty) suggestion = fromModel.trim();
         await _log('batch done n=$batch suggestion=$suggestion');
         await _offerReplyDecision(lastApp, contact, batch, suggestion);
       }
@@ -327,4 +336,81 @@ class _Notice {
   final String text;
   final String speech;
   final bool sms;
+}
+
+/// 用服务端模型生成通知的建议回复：在专用会话里问一句，只等一条助手文本。
+/// 连接不上、模型出错或超时都返回 null，由本地规则兜底。
+class _ServerReplySuggester {
+  _ServerReplySuggester(this._ref);
+
+  final Ref _ref;
+  static const _prefKey = 'notifSuggestionSessionId';
+
+  String? _sessionId;
+  DateTime? _lastCallAt;
+
+  Future<String?> suggest({required String contact, required List<String> messages}) async {
+    if (messages.isEmpty) return null;
+    final now = DateTime.now();
+    // 同一条通知可能因重发再问一次：10 秒内只问一次。
+    final last = _lastCallAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 10)) return null;
+    _lastCallAt = now;
+    final client = _ref.read(activeConnectionProvider).value?.client;
+    if (client == null) return null;
+    final deadline = now.add(const Duration(seconds: 12));
+    try {
+      final sessionId = await _ensureSession(client, deadline);
+      final before = await client.history(sessionId, throughSeq: 1 << 31, maxMessages: 2);
+      final baseline = before.events.isEmpty ? 0 : before.events.map((e) => e.seq).reduce((a, b) => a > b ? a : b);
+      final text = '你在帮老板处理微信消息。好友「$contact」刚发来：\n'
+          '${messages.map((m) => '· $m').join('\n')}\n\n'
+          '请只输出一条可以直接发出去的微信回复（不超过 20 个字），'
+          '不要解释、不要引号、不要换行、不要加名字前缀。';
+      await client.prompt(sessionId, text, mode: PromptMode.queue);
+      while (DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final page = await client.history(sessionId, throughSeq: 1 << 31, maxMessages: 6);
+        AssistantMessageEvent? newest;
+        for (final event in page.events) {
+          if (event.seq <= baseline) continue;
+          if (event is AssistantMessageEvent && event.message.text.trim().isNotEmpty) newest = event;
+        }
+        final reply = newest?.message.text.trim();
+        if (reply != null && reply.isNotEmpty) return _clean(reply);
+      }
+      return null;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<String> _ensureSession(DshClient client, DateTime deadline) async {
+    final cached = _sessionId;
+    if (cached != null) return cached;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getString(_prefKey);
+      if (stored != null && stored.isNotEmpty) {
+        _sessionId = stored;
+        return stored;
+      }
+      final created = await client.createSession(agentPreset: 'minimal');
+      _sessionId = created.sessionId;
+      unawaited(prefs.setString(_prefKey, created.sessionId));
+      unawaited(client.renameSession(created.sessionId, '通知建议').then((_) {}, onError: (Object _) {}));
+      return created.sessionId;
+    } on Object {
+      rethrow;
+    }
+  }
+
+  static String _clean(String raw) {
+    var text = raw.trim();
+    text = text.replaceAll(RegExp(r'^["“「\-\s]+|["”」\s]+$'), '');
+    final firstLine = text.split(RegExp(r'\n')).first.trim();
+    text = firstLine.isEmpty ? text : firstLine;
+    if (text.length > 60) text = '${text.substring(0, 60)}…';
+    return text;
+  }
 }
