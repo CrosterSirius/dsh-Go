@@ -414,7 +414,7 @@ class _ServerReplySuggester {
     // 只要一条：取第一行、去掉编号/项目符号/引号/“建议回复：”前缀。
     text = text.split(RegExp(r'\n')).first.trim();
     text = text.replaceAll(RegExp(r'^(?:建议(?:回复|回)?\s*[:：]\s*|[-*•]\s*|\d+[.、)]\s*)'), '').trim();
-    text = text.replaceAll(RegExp(r'^["“「\'']+|["”」\'']+$'), '').trim();
+    text = text.replaceAll(RegExp(r'''^["“「'\-\s]+|["”」'\s]+$'''), '').trim();
     // 模型偶尔给“A，或者B”“A / B”：只留第一种说法。
     final alt = RegExp(r'\s*(?:或者|或是|也可以|另一条|备选|\s/\s)').firstMatch(text);
     if (alt != null && alt.start > 0) text = text.substring(0, alt.start).trim();
