@@ -280,7 +280,10 @@ class WechatSend(
             }
 
             // 点结果 → 只有当前焦点确实是 ChattingUI 才输入、粘贴、回车；最后再校验一次 ChattingUI。
-            val send = host.shell(sendCommand(), SEND_TIMEOUT_MS)
+            // 坐标用这一项自己的 OCR 行中心：长名字让搜索框变多行时，第一项不再固定在 540,465。
+            val tapX = if (announced.right > announced.left) (announced.left + announced.right) / 2 else 540
+            val tapY = if (announced.bottom > announced.top) (announced.top + announced.bottom) / 2 else 465
+            val send = host.shell(sendCommand(tapX, tapY), SEND_TIMEOUT_MS)
             if (send.output.contains(MARK_NOT_CHATTING))
                 return Attempt(result(false, objectMatched = matched, objectName = objectName,
                     confirmedBy = confirmedBy, failure = "点击第一项后没有进入聊天页；未输入、未发送"))
@@ -305,7 +308,7 @@ class WechatSend(
             else host.readOcr()
             val frame = WechatOcrScale.toBaseline(raw)
             if (frame is WechatOcrFrame.Unavailable) return Scan.Failed("截图/OCR 失败：${frame.reason}")
-            val pick = WechatResults.first((frame as WechatOcrFrame.Lines).lines)
+            val pick = WechatResults.find((frame as WechatOcrFrame.Lines).lines, target)
                 ?: return Scan.Failed("没有识别到坐标 $FIRST_RESULT_Y 附近的第一项结果")
             return Scan.Found(pick)
         }
@@ -379,8 +382,8 @@ class WechatSend(
             append("sleep 2")
         }
 
-        internal fun sendCommand(): String = buildString {
-            append("input tap 540 465\n")
+        internal fun sendCommand(x: Int, y: Int): String = buildString {
+            append("input tap ").append(x).append(' ').append(y).append("\n")
             append("sleep 2\n")
             append("if ! dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$CHATTING_UI'; then\n")
             append("  echo ").append(MARK_NOT_CHATTING).append("; exit 6\n")
@@ -645,7 +648,15 @@ data class WechatOcrLine(
     val bottom: Int,
 )
 
-data class WechatPick(val text: String, val normalized: String, val kind: WechatRowKind)
+data class WechatPick(
+    val text: String,
+    val normalized: String,
+    val kind: WechatRowKind,
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0,
+)
 
 /** 第一项来自哪个分组；只有功能/联系人可以自动发送。 */
 enum class WechatRowKind(val sendable: Boolean) {
@@ -727,7 +738,33 @@ object WechatResults {
                 { -area(it) },
             ))
             ?: return null
-        return WechatPick(candidate.text.trim(), WechatName.normalize(candidate.text), groupAbove(ordered, candidate))
+        return WechatPick(candidate.text.trim(), WechatName.normalize(candidate.text), groupAbove(ordered, candidate),
+            candidate.left, candidate.top, candidate.right, candidate.bottom)
+    }
+
+    /**
+     * 逐行找目标联系人：搜索框多行（名字很长）时第一行结果会往下移，固定 540,465 就点不到。
+     * 这里按 OCR 文本找“名字完全一致”的那一行，返回它自己的坐标，直接点它。
+     */
+    fun find(lines: List<WechatOcrLine>, target: String): WechatPick? {
+        if (target.isEmpty()) return null
+        val ordered = lines
+            .filter { it.text.isNotBlank() && it.bottom > it.top && it.right > it.left }
+            .sortedWith(compareBy({ it.top }, { it.left }))
+        val candidates = ordered.filter {
+            header(it.text) == null && it.left >= AVATAR_ZONE_RIGHT && it.text.trim().length >= 2 && it.top >= 260
+        }
+        val byName = candidates
+            .firstOrNull {
+                val normalized = WechatName.normalize(it.text)
+                normalized == target || WechatName.equivalent(normalized, target)
+            }
+        if (byName != null) {
+            return WechatPick(byName.text.trim(), WechatName.normalize(byName.text), groupAbove(ordered, byName),
+                byName.left, byName.top, byName.right, byName.bottom)
+        }
+        // 名字没直接匹配上时退回原来的“第一项”逻辑，让上层按确认流程处理。
+        return first(lines)
     }
 
     private fun groupAbove(ordered: List<WechatOcrLine>, candidate: WechatOcrLine): WechatRowKind {
