@@ -29,6 +29,15 @@ import android.view.accessibility.AccessibilityEvent
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneRegistry
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 
+/** The control's own overlay windows mark their touches here, so the blank-screen stop ignores them. */
+internal object OverlayTouchGuard {
+    @Volatile private var at = 0L
+
+    fun mark() { at = SystemClock.uptimeMillis() }
+
+    fun recent(now: Long = SystemClock.uptimeMillis()): Boolean = now - at < 700L
+}
+
 /**
  * DSH's accessibility service (same process as the app). While connected it is the MAIN
  * [io.github.ccch1mneyyy.dsh_app.phone.PhoneDriver] and the overlay
@@ -60,6 +69,8 @@ class PhoneA11yService : AccessibilityService() {
     private var companionScreens: CompanionScreenSampler? = null
     @Volatile internal var companionActivityAt = Long.MIN_VALUE
         private set
+    /** A blank tap on the person's screen stops the phone task; content clicks cancel this. */
+    private var blankTapToken = 0
 
     internal fun companionScreenSample(control: io.github.ccch1mneyyy.dsh_app.phone.PhoneControl,
         excluded: Set<String>, current: () -> Boolean, sampleId: String, image: Boolean = false): Map<String, Any?> =
@@ -163,6 +174,19 @@ class PhoneA11yService : AccessibilityService() {
         if (event != null && event.eventType in setOf(AccessibilityEvent.TYPE_VIEW_CLICKED,
                 AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED,
                 AccessibilityEvent.TYPE_TOUCH_INTERACTION_START)) companionActivityAt = android.os.SystemClock.uptimeMillis()
+        if (event != null) {
+            if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
+                maybeStopOnBlankTap(event)
+            } else if (event.eventType in setOf(
+                    AccessibilityEvent.TYPE_VIEW_CLICKED,
+                    AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+                    AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                    AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                )) {
+                // A real content interaction, not a blank tap: cancel a pending stop.
+                blankTapToken++
+            }
+        }
         // A keyboard coming or going moves the control clear of it.
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) overlay?.onWindowsChanged()
         // Readable images need source/local revalidation; unreadable images retire on a window event.
@@ -170,6 +194,31 @@ class PhoneA11yService : AccessibilityService() {
         if (event != null && invalidatesVisual(event.eventType) {
             overlay?.ownsWindow(event.windowId) == true
         }) driver?.windowChanged()
+    }
+
+    /**
+     * 手机操控跑着时，点屏幕空白处 = 停止当前任务（老板 2026-12-07）。只认用户手指：
+     * DSH 自己注入的手势（InjectGuard）和点悬浮条/卡片（OverlayTouchGuard）不算；
+     * 点到 App 内容（VIEW_CLICKED/TEXT/SCROLL/窗口切换）会取消这次待停。
+     */
+    private fun maybeStopOnBlankTap(event: AccessibilityEvent) {
+        if (InjectGuard.active() || OverlayTouchGuard.recent()) return
+        val pkg = event.packageName?.toString()
+        // DSH 自己的悬浮窗 / 系统通知栏不算空白屏幕。
+        if (pkg == packageName || pkg == "com.android.systemui") return
+        val control = io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek() ?: return
+        val live = control.liveTask() ?: return
+        if (overlay?.ownsWindow(event.windowId) == true) return
+        val token = ++blankTapToken
+        val taskId = live.id
+        mainHandler.postDelayed({
+            if (token != blankTapToken) return@postDelayed
+            if (InjectGuard.active() || OverlayTouchGuard.recent()) return@postDelayed
+            val c = io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek() ?: return@postDelayed
+            val task = c.liveTask() ?: return@postDelayed
+            if (task.id != taskId) return@postDelayed
+            c.stopShownTask("你点了屏幕空白处", taskId)
+        }, 450L)
     }
 
     /**

@@ -134,6 +134,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             ).apply { topMargin = dp(4) })
         }
 
+        // 点语音面板不算「点屏幕空白处」，别让它误停手机操控任务。
+        panel.setOnTouchListener { _, _ -> OverlayTouchGuard.mark(); false }
         val params = WindowManager.LayoutParams(
             dp(300),
             WindowManager.LayoutParams.WRAP_CONTENT,

@@ -1240,6 +1240,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
      * background screen goes on.
      */
     private fun backToApp() {
+        OverlayTouchGuard.mark()
         if (!stoppedNote && !paused && !onBackground()) togglePause()
         endEditing()
         val control = PhoneControl.peek()
@@ -1251,6 +1252,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     }
 
     private fun togglePause() {
+        OverlayTouchGuard.mark()
         if (stoppedNote) return
         val controls = statusOwnership.controls ?: return
         val next = !controls.isPaused()
@@ -1265,6 +1267,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     /** Stop only the displayed task; its native owner chain cancels its own prompt tickets. */
     private fun stopFromPill() {
+        OverlayTouchGuard.mark()
         if (stoppedNote) return
         val controls = statusOwnership.controls ?: return
         // l10n:keep agent stop reason
@@ -1697,6 +1700,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     }
 
     private fun onPillTouched() {
+        OverlayTouchGuard.mark()
         // A touch on a capsule that is still shrinking into the ball opens it again.
         if (fold.folded && !ballShown) {
             fold.unfold(now())
@@ -1706,6 +1710,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     }
 
     private fun onBallTouched() {
+        OverlayTouchGuard.mark()
         // A finger stops an unfold's glide: the capsule it had brought up (transparent) goes again.
         unfolding = false
         syncWindows()
@@ -1715,6 +1720,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     }
 
     private fun onBallTapped() {
+        OverlayTouchGuard.mark()
         if (fold.unfold(now())) unfoldPill(animationsOn())
         applyIdle(animated = true)
         scheduleFold()
