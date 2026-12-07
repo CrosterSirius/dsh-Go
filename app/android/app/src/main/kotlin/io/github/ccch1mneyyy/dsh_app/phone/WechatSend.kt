@@ -103,8 +103,8 @@ class WechatSend(
 
         /** 前台模式：全程持有 WakeLock/保活服务，结束时无论成败都回 DSH Go 再释放。 */
         private fun foreground(): WechatSendResult {
-            if (!host.foregroundBegin())
-                return result(false, failure = "无法保持 DSH Go 前台（WakeLock/保活服务未就绪），未发送")
+            // 保活/唤醒只是尽力：拿不到锁也照样试，别在第一行就把发送判死。
+            host.foregroundBegin()
             return try {
                 flow(WechatDisplay.FOREGROUND).result
             } finally {
