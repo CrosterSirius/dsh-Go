@@ -331,6 +331,7 @@ class VoicePlugin :
                     emit(sessionId, mapOf("type" to "error", "code" to 100))
                 }
             } },
+            context = appContext,
         )
         val mic = MicArbiter.beginDictation()
         val started = runCatching { r.start() }

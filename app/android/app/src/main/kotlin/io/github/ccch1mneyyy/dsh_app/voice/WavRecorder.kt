@@ -1,6 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.voice
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -27,8 +28,10 @@ class WavRecorder(
     private val onError: () -> Unit,
     private val isCurrentCapture: () -> Boolean = { true },
     private val pcmSource: String = "dictation",
+    private val context: Context? = null,
 ) {
     private var record: AudioRecord? = null
+    private var headsetMic: HeadsetMic? = null
     private var thread: Thread? = null
     private var rate = TARGET_RATE
     private val pcm = ByteArrayOutputStream()
@@ -52,6 +55,9 @@ class WavRecorder(
     /** Opens the microphone and starts capturing; false when it cannot be opened. */
     @SuppressLint("MissingPermission") // VoicePlugin checks RECORD_AUDIO first.
     fun start(): Boolean {
+        // 戴耳机时优先用耳机麦克风（蓝牙会临时开 SCO 通话通道）。
+        headsetMic = context?.let { HeadsetMic(it) }.also { it?.begin() }
+        val preferred = headsetMic?.device
         // Some devices refuse the recognition source; the plain mic then.
         val sources = intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
         for (source in sources) for (candidate in intArrayOf(TARGET_RATE, 48000, 44100)) {
@@ -70,6 +76,7 @@ class WavRecorder(
                 r.release()
                 continue
             }
+            if (preferred != null) runCatching { r.setPreferredDevice(preferred) }
             val started = runCatching { r.startRecording() }.isSuccess &&
                 r.recordingState == AudioRecord.RECORDSTATE_RECORDING
             if (!started) {
@@ -82,6 +89,8 @@ class WavRecorder(
             thread = Thread({ capture() }, "dsh-voice-recorder").also { it.start() }
             return true
         }
+        headsetMic?.end()
+        headsetMic = null
         return false
     }
 
@@ -183,6 +192,8 @@ class WavRecorder(
         runCatching { t?.join(1000) }
         thread = null
         runCatching { r?.release() }
+        headsetMic?.end()
+        headsetMic = null
         return t?.isAlive != true
     }
 

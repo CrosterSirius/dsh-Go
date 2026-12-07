@@ -206,6 +206,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             { requestFinish("limit") },
             { requestError() },
             pcmSource = "yoyo",
+            context = service,
         )
         if (!rec.start()) {
             terminal = true
