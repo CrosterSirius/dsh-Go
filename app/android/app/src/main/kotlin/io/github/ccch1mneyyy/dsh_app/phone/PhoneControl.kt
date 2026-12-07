@@ -273,7 +273,9 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     private val screenUnlock = ScreenUnlock(app)
     private val server = McpServer(PhoneToolCatalog.listJson(), { name, args, _ ->
         ensureScreenUnlocked()
-        sessions.run(sessions.admit(null), name, args)
+        val owner = sessions.admit(null)
+        announceWork(name, args)
+        sessions.run(owner, name, args)
     }, SERVER_VERSION,
         diagnostics = { args, caller -> trace.call(null, caller, DiagnosticsTool.NAME, SystemClock.elapsedRealtime()) {
             RuntimeController.get(app).diagnosticsTool.call(args, caller)
@@ -393,6 +395,52 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             return mapOf("ok" to !out.isError, "text" to out.text)
         } finally {
             controlVoiceGlowChanged(false)
+        }
+    }
+
+    /** 每次手机操作开始的时间，用来保证彩光至少亮一小会儿（快速读取也有可见反馈）。 */
+    @Volatile
+    private var workAnnouncedAt = 0L
+
+    /**
+     * 先亮彩光，再在最上层的悬浮胶囊里写一句极简说明（“发微信”“看屏幕”…），
+     * 让老板一眼知道 DSH 正在干什么。
+     */
+    private fun announceWork(name: String, args: Map<String, Any?>) {
+        val label = workLabel(name, args)
+        workAnnouncedAt = SystemClock.elapsedRealtime()
+        controlVoiceGlowChanged(true)
+        main.post {
+            runCatching {
+                PhoneRegistry.overlayGate?.status("DSH · $label")
+            }
+        }
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("WORK", label)
+    }
+
+    private fun workLabel(name: String, args: Map<String, Any?>): String = when (name) {
+        PhoneToolCatalog.WECHAT_SEND -> args["name"]?.toString()?.takeIf { it.isNotBlank() }?.let { "发微信给 $it" } ?: "发微信"
+        PhoneToolCatalog.ANDROID_SHELL -> "执行手机命令"
+        PhoneToolCatalog.OPEN -> "打开应用"
+        PhoneToolCatalog.INTENT -> "系统操作"
+        PhoneToolCatalog.SCREEN -> "看屏幕"
+        PhoneToolCatalog.APPS -> "查应用"
+        PhoneToolCatalog.CALENDAR_LIST -> "查日程"
+        PhoneToolCatalog.NOTIFY -> "发通知"
+        PhoneToolCatalog.CLIPBOARD -> "剪贴板"
+        PhoneToolCatalog.RUN, PhoneToolCatalog.TASK -> "执行手机任务"
+        PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE, PhoneToolCatalog.SCROLL,
+        PhoneToolCatalog.TAP_XY, PhoneToolCatalog.KEY, PhoneToolCatalog.COLLECT -> "操作界面"
+        else -> "操作手机"
+    }
+
+    /** 结束这次操作的视觉提示：太快的操作至少亮满 1.5 秒再收，别让老板错过。 */
+    private fun finishWorkVisuals(clear: () -> Unit) {
+        val elapsed = SystemClock.elapsedRealtime() - workAnnouncedAt
+        if (workAnnouncedAt > 0 && elapsed in 0..1_500L) {
+            main.postDelayed({ runCatching(clear) }, 1_500L - elapsed)
+        } else {
+            runCatching(clear)
         }
     }
 
@@ -1061,11 +1109,13 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             cleanup {} // Clear the matching line now, outside any UI/Binder operation.
             // 这一轮任务结束时一定收掉彩光和手机操控通知：新版运行时不一定再发回合结束事件。
             if (!task.isActive) {
-                runCatching {
-                    voiceGlow = false
-                    PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
-                    io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)
-                    relockScreenIfWoken()
+                finishWorkVisuals {
+                    runCatching {
+                        voiceGlow = false
+                        PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
+                        io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)
+                        relockScreenIfWoken()
+                    }
                 }
             }
             // Always enqueue: an old displayed status may be stale after B became selected.
