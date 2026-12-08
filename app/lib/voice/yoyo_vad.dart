@@ -78,7 +78,7 @@ class SileroYoyoVadDetector implements YoyoVadDetector {
         sileroVad: sherpa.SileroVadModelConfig(
           model: model,
           threshold: 0.5,
-          minSilenceDuration: 0.6,
+          minSilenceDuration: 0.45,
           minSpeechDuration: 0.25,
           windowSize: 512,
           maxSpeechDuration: 15.0,

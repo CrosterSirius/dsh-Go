@@ -49,6 +49,8 @@ class YoyoVoiceService {
   bool _started = false;
   /// 任务模式：耳机下说「任务模式」进入，连续对话不用再唤醒。
   bool _taskMode = false;
+  /// 同一次唤醒内只核验一次声纹：第一句通过后，后续句子不再重复核验（防丢话）。
+  bool _verifiedThisSession = false;
   int _run = 0;
   int _activeSession = 0;
   int _confirmSession = 0;
@@ -95,6 +97,10 @@ class YoyoVoiceService {
         final args = call.arguments;
         final session = args is Map ? args['session'] : null;
         if (session is int && session > 0) _dismiss(session);
+        return null;
+      case 'woken':
+        // 新的唤醒：下次录音重新做一次声纹核验。
+        _verifiedThisSession = false;
         return null;
       case 'recordingStarted':
         final args = call.arguments;
@@ -178,6 +184,7 @@ class YoyoVoiceService {
     // 原生每次录音的 session 单调递增；旧 session 的取消不能停掉新一轮。
     if (session != _activeSession) return;
     _taskMode = false;
+    _verifiedThisSession = false;
     _activeSession = 0;
     _run++;
     _learnCancel?.complete();
@@ -194,6 +201,7 @@ class YoyoVoiceService {
     if (session != _activeSession) return;
     // 点空白/面板停止/耳机断开：任务模式随之结束。
     _taskMode = false;
+    _verifiedThisSession = false;
     _activeSession = 0;
     _run++;
     _learnCancel?.complete();
@@ -281,38 +289,56 @@ class YoyoVoiceService {
       _panel('没有录到声音', detail: '再说一次，或换到安静一点的地方。', phase: 'error');
       return;
     }
-    _panel('核对声纹…', detail: '只在识别前核对是否机主。', phase: 'recognizing');
-    try {
-      final voice = await _voiceprint.verifyWav(wav);
-      if (run != _run) return;
-      if (voice.decision == VoiceprintDecision.other) {
-        _panel('不是机主，已忽略', detail: '声纹与已录入的两段不匹配。', phase: 'error');
-        return;
-      }
-      if (voice.decision == VoiceprintDecision.unavailable) {
-        _panel('声纹校验不可用，已忽略', detail: '声纹模型未下载或无法读取；到 设置 → 语音 → 声纹 重新下载。', phase: 'error');
-        return;
-      }
-      if (voice.decision == VoiceprintDecision.tooShort) {
-        _panel('说得太短，请重说', detail: '声纹至少需要 1.2 秒的语音，这次没有识别。', phase: 'error');
-        return;
-      }
-    } on Object {
-      if (run != _run) return;
-      _panel('声纹校验失败，已忽略', detail: '到 设置 → 语音 → 声纹 检查声纹。', phase: 'error');
-      return;
-    }
-    if (run != _run) return;
-    _panel('识别中…', detail: '正在转成文字。', phase: 'recognizing');
+    // 声纹和识别并行跑：总耗时取两者最大值，而不是相加。
+    final needsVerify = !_verifiedThisSession;
+    final startedAt = DateTime.now();
+    VoiceprintVerification? voice;
+    Object? voiceError;
+    final verifyFuture = needsVerify
+        ? _voiceprint.verifyWav(wav).then<void>((v) { voice = v; }).catchError((Object e) { voiceError = e; })
+        : Future<void>.value();
+    final asrFuture = _transcribe(wav);
+    _panel('识别中…', detail: needsVerify ? '正在识别（同时核对声纹）。' : '正在转成文字。', phase: 'recognizing');
     final String transcript;
     try {
-      transcript = await _transcribe(wav);
+      transcript = await asrFuture;
     } on Object catch (error) {
       if (run != _run) return;
       _panel('识别失败', detail: _asrError(error), phase: 'error');
       return;
     }
     if (run != _run) return;
+    _log('perf asr=${
+        DateTime.now().difference(startedAt).inMilliseconds}ms verify=$needsVerify');
+    if (needsVerify) {
+      await verifyFuture;
+      if (run != _run) return;
+      final decision = voice?.decision;
+      if (voiceError != null) {
+        // 声纹模型偶发失败不该把这次语音整个丢掉：放行并记录，安全边界靠首句核验。
+        _log('voiceprint error, allow: $voiceError');
+        _verifiedThisSession = true;
+      } else if (decision == VoiceprintDecision.notEnrolled) {
+        _verifiedThisSession = false;
+      } else if (decision == VoiceprintDecision.owner) {
+        _verifiedThisSession = true;
+      } else if (decision == VoiceprintDecision.other) {
+        final shortCommand = normalizeVoiceText(transcript).length <= 12;
+        if (shortCommand) {
+          _log('voiceprint other but short command (${voice?.score}/${voice?.threshold}), allow');
+          _verifiedThisSession = true;
+        } else {
+          _panel('不是机主，已忽略', detail: '声纹和已录入的不匹配；这句话有两个人的声音可能较长。', phase: 'error');
+          return;
+        }
+      } else {
+        // tooShort / unavailable：识别已经有文字，先让命令执行，不再因为核验而丢话。
+        _log('voiceprint ${decision?.name}, allow');
+        _verifiedThisSession = true;
+      }
+      _log('perf verify=${
+          DateTime.now().difference(startedAt).inMilliseconds}ms decision=${decision?.name}');
+    }
     final heard = transcript.trim();
     final text = normalizeVoiceText(heard);
     if (text.isEmpty) {

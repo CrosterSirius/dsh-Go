@@ -40,6 +40,12 @@ internal object YoyoVoiceChannel {
         main.post { panel?.setStatus(status, detail, phase) }
     }
 
+    /** 新的唤醒：Dart 侧据此重置“本会话已核验声纹”状态。 */
+    fun woken() {
+        val methodChannel = channel ?: return
+        main.post { methodChannel.invokeMethod("woken", null) }
+    }
+
     fun started(session: Int) {
         val methodChannel = channel ?: return
         main.post { methodChannel.invokeMethod("recordingStarted", mapOf("session" to session)) }

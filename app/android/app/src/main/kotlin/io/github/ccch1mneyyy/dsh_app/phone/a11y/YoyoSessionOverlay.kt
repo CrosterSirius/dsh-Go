@@ -185,6 +185,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         cancelHide()
         cancelTaskModeRelisten()
         taskMode = false
+        YoyoVoiceChannel.woken()
         stopRecording()
         // 上一轮悠悠的朗读要先停下并让出音频通道，否则这次唤醒录不到声音。
         runCatching { CompanionVoicePlugin.stopForWake() }
