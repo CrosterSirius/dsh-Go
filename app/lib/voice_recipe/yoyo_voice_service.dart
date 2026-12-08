@@ -378,11 +378,16 @@ class YoyoVoiceService {
     }
     if (run != _run) return;
     final stored = book[text];
-    final match = stored != null ? VoiceRecipeMatch(stored, learned: true) : matchBuiltinVoiceRecipe(text);
+    // 顺序：完全一致的旧规则 → 参数化模板（云端学来的相似句式）→ 内置规则 → 云端。
+    final match = stored != null
+        ? VoiceRecipeMatch(stored, learned: true)
+        : (book.matchParametric(text) ?? matchBuiltinVoiceRecipe(text));
 
     _log('perf match=${match != null ? (match.learned ? 'learned' : 'builtin') : 'none'} total=${DateTime.now().difference(startedAt).inMilliseconds}ms');
     if (match != null) {
-      final label = match.learned ? '学习规则' : '内置规则';
+      final label = match.parametric
+          ? '模板规则'
+          : (match.learned ? '学习规则' : '内置规则');
       // 彩光：本地执行不产生会话回合，单独告诉原生这轮语音正在操作手机。
       // 走 finally，取消、异常和降级到服务器时都会熄灭。
       await _setVoiceGlow(true);
@@ -537,7 +542,13 @@ class YoyoVoiceService {
         return;
       }
       if (run != _run) return;
-      _panel('已学习', detail: '下次说「${recipe.text}」会在本地执行。', phase: 'learned');
+      _panel(
+        '已学习',
+        detail: recipe.parametric
+            ? '下次类似说法会在本地直接执行。'
+            : '下次说「${recipe.text}」会在本地执行。',
+        phase: 'learned',
+      );
       return;
     }
     _panel('已发送', detail: result.error ?? (result.foundBlock ? '配方无效，没有学习。' : '回复里没有可学习的 dsh-recipe。'), phase: 'sent');

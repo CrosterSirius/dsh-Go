@@ -62,7 +62,10 @@ LearnedVoiceRecipe parseLearnedVoiceRecipe(String markdown, String text, {int? n
     );
   }
   final spoken = text.trim();
-  final useSpoken = spoken.isNotEmpty && normalizeVoiceText(parsed.text) != normalizeVoiceText(spoken);
+  // 参数化模板（v2）要保留占位符模板本身，不能被这次说的具体人名/内容覆盖。
+  final useSpoken = !parsed.parametric &&
+      spoken.isNotEmpty &&
+      normalizeVoiceText(parsed.text) != normalizeVoiceText(spoken);
   return LearnedVoiceRecipe(
     foundBlock: true,
     recipe: VoiceRecipe(

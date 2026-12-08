@@ -31,6 +31,89 @@ const Set<String> stableVoiceKeys = {'home', 'back', 'recents', 'notifications'}
 /// 依赖当次屏幕、不能学习的工具。也用来拒绝包含它们的旧配方。
 const Set<String> rejectedVoiceTools = {'tap', 'type', 'tap_xy', 'scroll'};
 
+/// 参数化模板（v2）允许的工具：目前只有微信发送（姓名/内容由占位符填充）。
+const Set<String> parametricVoiceTools = {'wechat_send'};
+
+/// 参数化模板里占位符的名字和最大长度；超长说明识别错了，不本地执行。
+const Map<String, int> parametricSlotMax = {'name': 20, 'text': 200};
+
+/// `{name}` 这样的占位符。
+final RegExp voiceRecipeSlot = RegExp(r'\{([A-Za-z][A-Za-z0-9_]*)\}');
+
+bool isParametricVoiceText(String text) => voiceRecipeSlot.hasMatch(text);
+
+List<String> voiceRecipeSlots(String text) =>
+    [for (final m in voiceRecipeSlot.allMatches(text)) m.group(1)!];
+
+/// v2 模板的合法性：单步、白名单工具、占位符有字面锚点、参数只引用声明的占位符。
+bool isValidParametricRecipe(String text, List<VoiceRecipeCall> calls) {
+  if (calls.length != 1) return false;
+  final call = calls.first;
+  if (!parametricVoiceTools.contains(call.name)) return false;
+  final slots = voiceRecipeSlots(text).toSet();
+  if (slots.isEmpty || slots.length > 3) return false;
+  if (!slots.every(parametricSlotMax.containsKey)) return false;
+  final literal = text.replaceAll(voiceRecipeSlot, '').replaceAll(RegExp(r'\s+'), '');
+  if (literal.length < 2) return false;
+  final used = <String>{};
+  for (final entry in call.args.entries) {
+    final value = entry.value;
+    if (value is! String) return false;
+    final refs = voiceRecipeSlots(value);
+    if (refs.length > 1) return false;
+    if (refs.isNotEmpty) {
+      if (!slots.contains(refs.first)) return false;
+      used.add(refs.first);
+    }
+  }
+  return used.containsAll(slots);
+}
+
+/// 把一条参数化模板和识别文本匹配，生成可执行的固定配方；不匹配返回 null。
+VoiceRecipe? matchParametricRecipe(VoiceRecipe rule, String normalizedText) {
+  if (!rule.parametric) return null;
+  final buffer = StringBuffer('^');
+  var last = 0;
+  for (final m in voiceRecipeSlot.allMatches(rule.text)) {
+    buffer.write(RegExp.escape(rule.text.substring(last, m.start)));
+    final max = parametricSlotMax[m.group(1)!] ?? 100;
+    buffer.write('(.{1,$max}?)');
+    last = m.end;
+  }
+  buffer.write(RegExp.escape(rule.text.substring(last)));
+  buffer.write(r'$');
+  final RegExp pattern;
+  try {
+    pattern = RegExp(buffer.toString());
+  } on FormatException {
+    return null;
+  }
+  final found = pattern.firstMatch(normalizedText);
+  if (found == null) return null;
+  final captured = <String, String>{};
+  for (var i = 0; i < voiceRecipeSlots(rule.text).length; i++) {
+    final value = found.group(i + 1)?.trim() ?? '';
+    if (value.isEmpty) return null;
+    captured[voiceRecipeSlots(rule.text)[i]] = value;
+  }
+  String fill(String value) {
+    var out = value;
+    for (final entry in captured.entries) {
+      out = out.replaceAll('{${entry.key}}', entry.value);
+    }
+    return out;
+  }
+
+  final calls = <VoiceRecipeCall>[
+    for (final call in rule.calls)
+      VoiceRecipeCall(call.name, {
+        for (final entry in call.args.entries)
+          entry.key: entry.value is String ? fill(entry.value as String) : entry.value,
+      }),
+  ];
+  return VoiceRecipe(text: normalizedText, calls: List.unmodifiable(calls), updatedAt: rule.updatedAt);
+}
+
 const int _maxTextLength = 500;
 const int _maxCalls = 20;
 const int _maxArgsBytes = 8192;
@@ -117,6 +200,8 @@ class VoiceRecipe {
 
   String get key => normalizeVoiceText(text);
 
+  bool get parametric => isParametricVoiceText(text);
+
   Map<String, Object?> toJson() => {
     'version': voiceRecipeVersion,
     'text': text,
@@ -134,7 +219,8 @@ class VoiceRecipe {
       }
     }
     if (value is! Map) return null;
-    if (value['version'] != voiceRecipeVersion) return null;
+    final version = value['version'];
+    if (version != voiceRecipeVersion && version != 2) return null;
     final text = value['text'];
     if (text is! String) return null;
     final trimmed = text.trim();
@@ -151,8 +237,14 @@ class VoiceRecipe {
       } on FormatException {
         return null;
       }
-      if (!isStableVoiceCall(call)) return null;
       calls.add(call);
+    }
+    if (version == 2) {
+      if (!isValidParametricRecipe(trimmed, calls)) return null;
+    } else {
+      for (final call in calls) {
+        if (!isStableVoiceCall(call)) return null;
+      }
     }
     return VoiceRecipe(text: trimmed, calls: List.unmodifiable(calls), updatedAt: updatedAt);
   }
@@ -160,17 +252,41 @@ class VoiceRecipe {
 
 /// 一条配方及其来源（学习来的规则执行失败时要删除，内置规则不删）。
 class VoiceRecipeMatch {
-  const VoiceRecipeMatch(this.recipe, {required this.learned});
+  const VoiceRecipeMatch(this.recipe, {required this.learned, this.learnKey});
 
   final VoiceRecipe recipe;
   final bool learned;
 
-  String get key => recipe.key;
+  /// 参数化模板命中时，原始模板的存储键（执行失败要删的是这条模板，不是识别文本）。
+  final String? learnKey;
+
+  String get key => learnKey ?? recipe.key;
+  bool get parametric => learnKey != null;
 }
 
 /// 所有规则的集合；键是归一化文本。
 class VoiceRecipeBook {
   VoiceRecipeBook([Iterable<VoiceRecipe> rules = const []]) : _rules = {for (final rule in rules) rule.key: rule};
+
+  /// 参数化模板，按更新时间和长度排序（长的更具体，先试）。
+  List<VoiceRecipe> get parametricRules => _rules.values
+      .where((rule) => rule.parametric)
+      .toList()
+    ..sort((a, b) {
+      final byLength = b.text.length.compareTo(a.text.length);
+      return byLength != 0 ? byLength : b.updatedAt.compareTo(a.updatedAt);
+    });
+
+  /// 识别文本命中任何参数化模板时返回可执行配方。
+  VoiceRecipeMatch? matchParametric(String normalizedText) {
+    for (final rule in parametricRules) {
+      final concrete = matchParametricRecipe(rule, normalizedText);
+      if (concrete != null) {
+        return VoiceRecipeMatch(concrete, learned: true, learnKey: rule.key);
+      }
+    }
+    return null;
+  }
 
   factory VoiceRecipeBook.fromJson(Object? value) {
     if (value is String) {
