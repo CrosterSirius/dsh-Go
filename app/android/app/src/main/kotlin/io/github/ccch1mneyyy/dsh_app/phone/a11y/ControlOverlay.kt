@@ -232,11 +232,10 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             if (destroying) return
             main.postDelayed(this, 2_000L)
             val control = runCatching { PhoneControl.peek() }.getOrNull()
-            val noTask = runCatching { control?.liveTask() == null }.getOrDefault(true)
-            // 任务真的不活跃了（不只是“没有显示中的任务”）：状态却还挂着，就是没清干净，强制收。
             val taskActive = runCatching { control?.tasks?.snapshot()?.active == true }.getOrDefault(false)
+            // 手机任务不在跑、也没有本地语音执行：彩光/胶囊一律收掉（思考中不算忙）。
             val stuck = !taskActive && (statusText != null || line != null || beam.attached)
-            if (!voiceGlow && (statusText == null || stuck || (noTask && beamOnSince > 0 && SystemClock.uptimeMillis() - beamOnSince > 4_000L))) {
+            if (!voiceGlow && (statusText == null || stuck || (beamOnSince > 0 && SystemClock.uptimeMillis() - beamOnSince > 4_000L))) {
                 if (statusText != null || line != null) {
                     statusText = null
                     line = null
@@ -865,9 +864,12 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
      * 本地 YOYO 执行没有会话，用 [voiceGlow] 单独点亮同一圈光。
      */
     internal fun refreshBeam() {
-        // A live task (capsule/island status) or a local YOYO run is what lights the
-        // beam; the conversation's turn flag only matters for stopping it early.
-        val on = edgeGlow && (statusText != null || voiceGlow) &&
+        // 彩光只代表“正在操作手机”：真的有一个手机任务在跑，或本地 YOYO 正在执行。
+        // 不能拿“在忙/思考中”这类回合状态或旧的状态文字来点灯——那样思考时也会常亮。
+        val phoneTaskRunning = runCatching {
+            io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek()?.tasks?.snapshot()?.active == true
+        }.getOrDefault(false)
+        val on = edgeGlow && (phoneTaskRunning || voiceGlow) &&
             !captureHidden && !passThrough && !stoppedNote && !destroying
         // The beam owns its own window; the capsule attaches it, but the island
         // replaces the capsule, so make sure it exists before switching it on.
