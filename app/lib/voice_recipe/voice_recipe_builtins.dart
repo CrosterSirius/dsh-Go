@@ -50,6 +50,34 @@ String _stripAppWords(String text) => text
 /// 「微信给张三发消息」的应用。
 final _compositeTail = RegExp(r'(然后|再|并且|，|,|发消息|发短信|搜索|搜一下|输入|打字|导航|打电话|给.+发)');
 
+/// 发微信：本地直接走 wechat_send，不再让服务器想一遍（语音指令里最常用的长延迟路径）。
+VoiceRecipe? _wechatSend(String text) {
+  if (!text.contains('微信')) return null;
+  final candidates = <RegExp>[
+    RegExp(r'^(?:发|发送)?(?:一条)?微信(?:消息)?给(.+?)[,，]?(?:说|告诉)?(.+)$'),
+    RegExp(r'^给(.+?)(?:发|发送)(?:一条)?微信(?:消息)?[,，]?(?:说|告诉)?(.+)$'),
+    RegExp(r'^微信(?:告诉|跟|和)?(.+?)[,，:：]?说(.+)$'),
+  ];
+  final variants = <String>[text];
+  final stripped = _stripLead(text);
+  if (stripped.isNotEmpty && stripped != text) variants.add(stripped);
+  for (final variant in variants) {
+  for (final pattern in candidates) {
+    final match = pattern.firstMatch(variant);
+    if (match == null) continue;
+    final name = match.group(1)?.trim().replaceAll(RegExp(r'^[「『“\"]|[」』”\"]$'), '') ?? '';
+    final message = (match.group(2) ?? '').trim();
+    if (name.isEmpty || message.isEmpty) continue;
+    if (name.length > 20 || message.length > 500) continue;
+    if (name.contains('微信') || name.contains('发送')) continue;
+    return _recipe(text, [
+      _call('wechat_send', {'name': name, 'text': message}),
+    ]);
+  }
+  }
+  return null;
+}
+
 // ── 系统按键 ────────────────────────────────────────────────────────────────
 
 VoiceRecipe? _keys(String text) {

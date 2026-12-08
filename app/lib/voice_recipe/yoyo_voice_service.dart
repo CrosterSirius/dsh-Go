@@ -45,6 +45,8 @@ class YoyoVoiceService {
   final VoiceRecipeLearner _learner = VoiceRecipeLearner();
   final YoyoVadModel _vadModel = YoyoVadModel();
   late final VoiceprintVerifier _voiceprint = VoiceprintVerifier(store: _ref.read(voiceprintStoreProvider));
+  /// 规则库缓存：每条语音都读一次磁盘会凭空多出几十到几百毫秒。
+  VoiceRecipeBook? _bookCache;
 
   bool _started = false;
   /// 任务模式：耳机下说「任务模式」进入，连续对话不用再唤醒。
@@ -62,6 +64,7 @@ class YoyoVoiceService {
     if (_started) return;
     _started = true;
     channel.setMethodCallHandler(_handleCall);
+    unawaited(_loadBook());
     // 备份先挂上：等 SSH 连上后自动合并；这里只实例化监听器。
     _ref.read(voiceRecipeBackupProvider);
     _ref.read(voiceprintBackupProvider);
@@ -177,6 +180,14 @@ class YoyoVoiceService {
       await events?.cancel();
       await vad?.cancel();
       await bridge.cancel();
+    }
+  }
+
+  Future<void> _loadBook() async {
+    try {
+      _bookCache = await _ref.read(voiceRecipeStoreProvider).load();
+    } on Object {
+      _bookCache = null;
     }
   }
 
@@ -358,7 +369,8 @@ class YoyoVoiceService {
     final store = _ref.read(voiceRecipeStoreProvider);
     final VoiceRecipeBook book;
     try {
-      book = await store.load();
+      book = _bookCache ?? await store.load();
+      _bookCache = book;
     } on Object catch (error) {
       if (run != _run) return;
       _panel('读取规则失败', detail: _short(_describe(error), 120), phase: 'error');
@@ -368,6 +380,7 @@ class YoyoVoiceService {
     final stored = book[text];
     final match = stored != null ? VoiceRecipeMatch(stored, learned: true) : matchBuiltinVoiceRecipe(text);
 
+    _log('perf match=${match != null ? (match.learned ? 'learned' : 'builtin') : 'none'} total=${DateTime.now().difference(startedAt).inMilliseconds}ms');
     if (match != null) {
       final label = match.learned ? '学习规则' : '内置规则';
       // 彩光：本地执行不产生会话回合，单独告诉原生这轮语音正在操作手机。
@@ -386,6 +399,7 @@ class YoyoVoiceService {
         if (match.learned) {
           try {
             await store.removeKey(match.key);
+            _bookCache = null;
             _ref.read(voiceRecipeBackupProvider).requestSync();
           } on Object {
             // 删除失败也继续降级：这一条这次仍然交给服务器。
@@ -476,6 +490,7 @@ class YoyoVoiceService {
     _panel('已发送', detail: '“${_short(original, 60)}”\n等待会话回复学习配方…', phase: 'sent');
     // 纯问答不该先来一句“收到”：先等 0.9 秒，若助手已经开始念答案，
     // 说明它在回答；只有迟迟没有开口（多半在执行操作）才补一句应答。
+    final sentAt = DateTime.now();
     var streamedSpeech = false;
     Timer? ackTimer;
     ackTimer = Timer(const Duration(milliseconds: 900), () {
@@ -491,6 +506,9 @@ class YoyoVoiceService {
         original,
         cancel: cancel,
         onSentence: (sentence) {
+          if (!streamedSpeech) {
+            _log('perf firstSentence=${DateTime.now().difference(sentAt).inMilliseconds}ms');
+          }
           streamedSpeech = true;
           ackTimer?.cancel();
           unawaited(VoiceAssistantTts.speakSentence(sentence));
@@ -511,6 +529,7 @@ class YoyoVoiceService {
     if (recipe != null) {
       try {
         await _ref.read(voiceRecipeStoreProvider).upsert(recipe);
+        _bookCache = null;
         _ref.read(voiceRecipeBackupProvider).requestSync();
       } on Object catch (error) {
         if (run != _run) return;
