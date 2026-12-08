@@ -786,6 +786,11 @@ class PhoneTaskSessions(
         next
     }
 
+    /** 真有一条手机操作正在执行（不含只是挂着、空闲等待的会话）。彩光只认这个。 */
+    fun anyWorking(): Boolean = synchronized(lock) {
+        (entries.values + retiring).any { it.pending > 0 || it.running }
+    }
+
     /** Any record, selected or not, that may still act: active, an admitted call, or a draining body. */
     fun anyActive(): Boolean = synchronized(lock) {
         (entries.values + retiring).any { it.pending > 0 || it.running || it.retired == null && it.tasks.snapshot().active }

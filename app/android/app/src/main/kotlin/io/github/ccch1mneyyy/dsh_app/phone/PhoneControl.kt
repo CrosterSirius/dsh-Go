@@ -446,11 +446,11 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         else -> "操作手机"
     }
 
-    /** 结束这次操作的视觉提示：太快的操作至少亮满 1.5 秒再收，别让老板错过。 */
+    /** 操作一结束立刻收彩光：只留 250ms 让人看到“亮过”，不拖尾。 */
     private fun finishWorkVisuals(clear: () -> Unit) {
         val elapsed = SystemClock.elapsedRealtime() - workAnnouncedAt
-        if (workAnnouncedAt > 0 && elapsed in 0..1_500L) {
-            main.postDelayed({ runCatching(clear) }, 1_500L - elapsed)
+        if (workAnnouncedAt > 0 && elapsed in 0..250L) {
+            main.postDelayed({ runCatching(clear) }, 250L - elapsed)
         } else {
             runCatching(clear)
         }
@@ -476,7 +476,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
      * 真的有手机操作在跑吗？必须看 sessions 里的全部任务，而不是只看老的全局 tasks：
      * 1.7.0 之后实际执行落在 session task 上，老 tasks 可能一直 active，彩光就会永远亮着。
      */
-    fun anyWorkActive(): Boolean = runCatching { sessions.anyActive() }.getOrDefault(false)
+    fun anyWorkActive(): Boolean = runCatching { sessions.anyWorking() }.getOrDefault(false)
 
     /** Dart 侧流程收尾强制调用：不管原生任务簿记是否干净，都把彩光/胶囊/通知收掉。 */
     fun endWorkVisualsNow() {
