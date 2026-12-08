@@ -299,6 +299,8 @@ class NotificationWatcher {
         // 读完给提示音；然后开麦听老板自己说要回的内容（不生成建议）。
         await const MethodChannel('dsh/voice').invokeMethod<void>('cue').catchError((_) {});
         await _log('batch done n=$batch (suggestion disabled)');
+        // 提示音本身 1 秒多；立刻开麦会把提示音切掉/录进去，等它放完再说。
+        await Future<void>.delayed(const Duration(milliseconds: 1_500));
         if (contact.isNotEmpty) await _listenForCustomReply(contact);
       }
       if (parts.isNotEmpty) {

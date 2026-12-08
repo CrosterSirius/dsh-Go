@@ -231,12 +231,26 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         override fun run() {
             if (destroying) return
             main.postDelayed(this, 2_000L)
-            if (statusText == null && !voiceGlow) {
+            val noTask = runCatching { PhoneControl.peek()?.liveTask() == null }.getOrDefault(true)
+            // 没有任务在跑、也没有本地语音在发光：状态却还挂着（任务异常结束/回执丢了）就强制收。
+            if (!voiceGlow && (statusText == null || (noTask && beamOnSince > 0 && SystemClock.uptimeMillis() - beamOnSince > 4_000L))) {
+                if (statusText != null || line != null) {
+                    statusText = null
+                    line = null
+                    steps.clear()
+                    setStopped(false)
+                    paused = false
+                    removePill(animated = true, preservePrompts = true)
+                }
                 if (beam.attached) beam.detach(animated = true)
                 beam.set(on = false, paused = true)
+                beamOnSince = 0L
             }
         }
     }
+
+    /** When the beam last turned on; the watchdog uses it to reap a stuck edge light. */
+    private var beamOnSince = 0L
 
     init {
         spot = OverlayPrefs.spot(overlayPrefs)
@@ -857,6 +871,8 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         if (on && !beam.attached) {
             beam.attach(s(R.string.overlay_window_title), isDark(), ThemeAccent.notificationColor(service), captureHidden || passThrough)
         }
+        if (on && beamOnSince == 0L) beamOnSince = SystemClock.uptimeMillis()
+        if (!on) beamOnSince = 0L
         YoyoLog.write("BEAM", "on=$on attached=${beam.attached} edge=$edgeGlow status=${statusText != null} turn=${PhoneControl.turnActive} voice=${PhoneControl.voiceGlow}")
         beam.set(on = on, paused = paused)
     }
