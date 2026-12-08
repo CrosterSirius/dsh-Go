@@ -1502,6 +1502,15 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             sessions.expireParkedDisplays { cleanup -> cleanupIo.execute(cleanup) }
             A11yKeeper.check(app)
             pushIfChanged(force = false)
+            // 兜底清尾巴：没有任何任务、也没有本地语音操作，界面上却还挂着操控胶囊/彩光，
+            // 说明上一轮结束事件丢了（截图复核失败重试后常见）。这里周期性强清，最多残留 2 秒。
+            val snapshot = tasks.snapshot()
+            if (!snapshot.active) {
+                // 任务真的结束了：voiceGlow/turnActive 也可能是旧运行时留下的残值，一并清。
+                if (voiceGlow) controlVoiceGlowChanged(false)
+                PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
+                io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)
+            }
         } catch (_: Exception) {
         }
     }
