@@ -704,7 +704,10 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             isEnabled() && !isLocked() && target.packageName != app.packageName &&
                 target.packageName !in policies().denyPackages
         }
-        // The HTTP face lives as long as the app process: background voice control must find\n        // it even when the local engine (and thus the guest bridge) is stopped.\n        startGatewayWithRetry()\n        (app as? Application)?.let { AppVisibility.register(it) }
+        // The HTTP face lives as long as the app process: background voice control must find
+        // it even when the local engine (and thus the guest bridge) is stopped.
+        startGatewayWithRetry()
+        (app as? Application)?.let { AppVisibility.register(it) }
         tasks.addListener { onTask(it) }
         ticker.scheduleWithFixedDelay({ tick() }, 2, 2, TimeUnit.SECONDS)
         // The app's start: a force stop took the accessibility service out of the settings.
