@@ -147,12 +147,14 @@ class WechatSend(
                     if (!search.ok) return Attempt(result(false, failure = searchFailure(search)))
                     // OCR 偶尔把字认错：同一屏连读两帧再判，减少“就差一个字”的误失败。
                     var pick: WechatPick? = null
-                    for (attempt in 0 until 2) {
-                        if (attempt > 0) host.shell("sleep 0.35", 2_000)
+                    for (attempt in 0 until 3) {
+                        if (attempt > 0) host.shell("sleep 0.3", 2_000)
                         pick = (scan(WechatDisplay.FOREGROUND) as? Scan.Found)?.pick
                         if (pick != null &&
                             (WechatName.equivalent(pick!!.normalized, target) || WechatName.close(pick!!.normalized, target))
                         ) break
+                        // 搜索词刚输入、列表还没渲染：继续等下一帧；已经有结果只是不匹配就走确认。
+                        if (pick != null) break
                     }
                     if (pick == null) {
                         lastFailure = "搜索结果里没有识别到目标联系人"
@@ -376,7 +378,9 @@ class WechatSend(
         internal fun searchCommand(pinyin: String): String = buildString {
             append("am start -n $WECHAT_PACKAGE/.ui.LauncherUI -f 0x04000000")
             append(" || { echo ").append(MARK_START_FAILED).append("; exit 2; }\n")
-            append("sleep 2\n")
+            // am start 后不再死等 2 秒：轮询焦点到微信就往下走（通常 0.3~0.8 秒）。
+            append("for i in \$(seq 1 10); do dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE' && break; sleep 0.2; done\n")
+            append("sleep 0.3\n")
             append("size=\$(wm size | sed -n 's/.*size: //p' | tail -1 | tr -d '\\r')\n")
             append("w=\${size%x*}; h=\${size#*x}\n")
             append("[ \"\$w\" = \"1080\" ] && [ \"\$h\" -ge 2380 ] && [ \"\$h\" -le 2460 ]")
@@ -384,26 +388,29 @@ class WechatSend(
             append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'")
             append(" || { echo ").append(MARK_NOT_FOREGROUND).append("; exit 5; }\n")
             append("input tap 912 197\n")
-            append("sleep 1\n")
+            append("sleep 0.6\n")
             append("input keyevent 123\n")
-            append("for i in \$(seq 1 40); do input keyevent 67; done\n")
+            // 一次 input 进程批量派发 40 个退格：原来 40 个进程约 2 秒，现在约 0.2 秒。
+            append("input keyevent ").append(List(40) { "67" }.joinToString(" ")).append("\n")
             append("input text ").append(pinyin).append("\n")
-            append("sleep 2")
+            // 等搜索结果渲染；OCR 那步自会重试，不用死等 2 秒。
+            append("sleep 0.8")
         }
 
         internal fun sendCommand(x: Int, y: Int): String = buildString {
             append("input tap ").append(x).append(' ').append(y).append("\n")
-            append("sleep 2\n")
+            // 点结果后轮询聊天页出现（通常 0.4~1 秒），不再死等 2 秒。
+            append("for i in \$(seq 1 8); do dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE' && break; sleep 0.2; done\n")
             // 新版微信聊天页的 Activity 名可能不再是 ChattingUI：只要焦点在微信就继续。
             append("if ! dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'; then\n")
             append("  echo ").append(MARK_NOT_CHATTING).append("; exit 6\n")
             append("fi\n")
             append("input tap 540 2237\n")
-            append("sleep 1\n")
+            append("sleep 0.6\n")
             append("input keyevent 279\n")
-            append("sleep 1\n")
+            append("sleep 0.6\n")
             append("input keyevent 66\n")
-            append("sleep 3\n")
+            append("sleep 2\n")
             append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3\n")
             // 只在仍确认 ChattingUI 时按一次 BACK 收键盘；未确认就不按，避免退出会话。
             append("if dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'; then\n")
