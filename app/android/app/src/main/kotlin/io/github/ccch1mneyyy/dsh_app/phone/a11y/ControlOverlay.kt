@@ -253,6 +253,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     /** When the beam last turned on; the watchdog uses it to reap a stuck edge light. */
     private var beamOnSince = 0L
+    private var screenReceiver: android.content.BroadcastReceiver? = null
 
     init {
         spot = OverlayPrefs.spot(overlayPrefs)
@@ -263,6 +264,40 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         // Ask now, so the first task already knows whether the phone's own island takes it.
         LiveActivity.islandShows(service)
         main.postDelayed(beamWatchdog, 2_000L)
+        registerScreenReceiver()
+    }
+
+    /** 熄屏瞬间先把彩光收掉：稍后进程可能被系统冻结，代码就跑不到了。 */
+    private fun registerScreenReceiver() {
+        if (screenReceiver != null) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+                when (intent?.action) {
+                    android.content.Intent.ACTION_SCREEN_OFF -> hideBeamNow()
+                    android.content.Intent.ACTION_SCREEN_ON -> main.post { refreshBeam() }
+                }
+            }
+        }
+        runCatching {
+            val filter = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_SCREEN_OFF)
+                addAction(android.content.Intent.ACTION_SCREEN_ON)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                service.registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                service.registerReceiver(receiver, filter)
+            }
+            screenReceiver = receiver
+        }
+    }
+
+    private fun hideBeamNow() {
+        beamOnSince = 0L
+        VisualCleanupReceiver.cancel(service)
+        if (beam.attached) beam.detach(animated = false)
+        beam.set(on = false, paused = true)
     }
 
     private class Pending<T : Any> {
@@ -593,6 +628,9 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     fun destroy() {
         main.removeCallbacks(beamWatchdog)
+        runCatching { screenReceiver?.let { service.unregisterReceiver(it) } }
+        screenReceiver = null
+        VisualCleanupReceiver.cancel(service)
         destroying = true
         // A voice-only beam has no capsule; never leave its window behind.
         voiceGlow = false
@@ -876,8 +914,15 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         if (on && !beam.attached) {
             beam.attach(s(R.string.overlay_window_title), isDark(), ThemeAccent.notificationColor(service), captureHidden || passThrough)
         }
-        if (on && beamOnSince == 0L) beamOnSince = SystemClock.uptimeMillis()
-        if (!on) beamOnSince = 0L
+        if (on && beamOnSince == 0L) {
+            beamOnSince = SystemClock.uptimeMillis()
+            // 20 秒后唤醒进程检查一次：冻结时普通线程不跑，闹钟能跑。
+            VisualCleanupReceiver.schedule(service, 20_000L)
+        }
+        if (!on) {
+            beamOnSince = 0L
+            VisualCleanupReceiver.cancel(service)
+        }
         YoyoLog.write("BEAM", "on=$on attached=${beam.attached} edge=$edgeGlow status=${statusText != null} turn=${PhoneControl.turnActive} voice=${PhoneControl.voiceGlow}")
         beam.set(on = on, paused = paused)
     }
