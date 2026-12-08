@@ -231,9 +231,12 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         override fun run() {
             if (destroying) return
             main.postDelayed(this, 2_000L)
-            val noTask = runCatching { PhoneControl.peek()?.liveTask() == null }.getOrDefault(true)
-            // 没有任务在跑、也没有本地语音在发光：状态却还挂着（任务异常结束/回执丢了）就强制收。
-            if (!voiceGlow && (statusText == null || (noTask && beamOnSince > 0 && SystemClock.uptimeMillis() - beamOnSince > 4_000L))) {
+            val control = runCatching { PhoneControl.peek() }.getOrNull()
+            val noTask = runCatching { control?.liveTask() == null }.getOrDefault(true)
+            // 任务真的不活跃了（不只是“没有显示中的任务”）：状态却还挂着，就是没清干净，强制收。
+            val taskActive = runCatching { control?.tasks?.snapshot()?.active == true }.getOrDefault(false)
+            val stuck = !taskActive && (statusText != null || line != null || beam.attached)
+            if (!voiceGlow && (statusText == null || stuck || (noTask && beamOnSince > 0 && SystemClock.uptimeMillis() - beamOnSince > 4_000L))) {
                 if (statusText != null || line != null) {
                     statusText = null
                     line = null
