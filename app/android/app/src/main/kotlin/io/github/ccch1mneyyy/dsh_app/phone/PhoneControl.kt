@@ -273,9 +273,21 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
     private val screenUnlock = ScreenUnlock(app)
     private val server = McpServer(PhoneToolCatalog.listJson(), { name, args, _ ->
         ensureScreenUnlocked()
-        val owner = sessions.admit(null)
+        // 先亮彩光/写胶囊再走执行：失败（拒绝、容量、中断状态）也要让老板看到 DSH 动过手，
+        // 不能只在成功时才有反馈。
         announceWork(name, args)
-        sessions.run(owner, name, args)
+        try {
+            val owner = sessions.admit(null)
+            sessions.run(owner, name, args)
+        } catch (e: Exception) {
+            finishWorkVisuals {
+                runCatching {
+                    voiceGlow = false
+                    PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
+                }
+            }
+            throw e
+        }
     }, SERVER_VERSION,
         diagnostics = { args, caller -> trace.call(null, caller, DiagnosticsTool.NAME, SystemClock.elapsedRealtime()) {
             RuntimeController.get(app).diagnosticsTool.call(args, caller)
