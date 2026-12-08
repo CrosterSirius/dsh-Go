@@ -472,6 +472,18 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }
 
+    /** Dart 侧流程收尾强制调用：不管原生任务簿记是否干净，都把彩光/胶囊/通知收掉。 */
+    fun endWorkVisualsNow() {
+        finishWorkVisuals {
+            runCatching {
+                if (voiceGlow) controlVoiceGlowChanged(false)
+                PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
+                io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)
+                relockScreenIfWoken()
+            }
+        }
+    }
+
     /** 任务结束后按需熄屏。 */
     private fun relockScreenIfWoken() {
         try {
@@ -1504,9 +1516,12 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
             pushIfChanged(force = false)
             // 兜底清尾巴：没有任何任务、也没有本地语音操作，界面上却还挂着操控胶囊/彩光，
             // 说明上一轮结束事件丢了（截图复核失败重试后常见）。这里周期性强清，最多残留 2 秒。
+        } catch (_: Exception) {
+        }
+        // 清尾巴单独 try：前面任何一步抛异常都不能让彩光/胶囊一直挂着。
+        try {
             val snapshot = tasks.snapshot()
             if (!snapshot.active) {
-                // 任务真的结束了：voiceGlow/turnActive 也可能是旧运行时留下的残值，一并清。
                 if (voiceGlow) controlVoiceGlowChanged(false)
                 PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
                 io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)

@@ -194,6 +194,14 @@ class NotificationWatcher {
     }
   }
 
+  static Future<void> _endWorkVisuals() async {
+    try {
+      await const MethodChannel('dsh/yoyo_voice').invokeMethod<void>('endWork');
+    } on Object {
+      // 原生侧不在也不影响通知流程。
+    }
+  }
+
   Future<bool> _headphonesConnected() async {
     try {
       return await const MethodChannel('dsh/voice').invokeMethod<bool>('headphones') ?? false;
@@ -301,7 +309,14 @@ class NotificationWatcher {
         await _log('batch done n=$batch (suggestion disabled)');
         // 提示音本身 1 秒多；立刻开麦会把提示音切掉/录进去，等它放完再说。
         await Future<void>.delayed(const Duration(milliseconds: 1_500));
-        if (contact.isNotEmpty) await _listenForCustomReply(contact);
+        if (contact.isNotEmpty) {
+          try {
+            await _listenForCustomReply(contact);
+          } finally {
+            // 流程收尾强制让原生收掉彩光/胶囊：原生任务簿记偶尔不干净，不能等它自己收。
+            await _endWorkVisuals();
+          }
+        }
       }
       if (parts.isNotEmpty) {
         try {
