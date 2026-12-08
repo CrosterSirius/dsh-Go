@@ -59,6 +59,9 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private val finishing = AtomicBoolean(false)
     private var terminal = false
     private var phase = ""
+    /** 任务模式：唤醒一次后连续对话，只在耳机下可用，说「任务结束」或点空白退出。 */
+    private var taskMode = false
+    private var taskModeRelisten: Runnable? = null
 
     /** The panel is on screen and the microphone is open for this turn. */
     val isLive: Boolean
@@ -180,6 +183,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
 
     private fun restart() {
         cancelHide()
+        cancelTaskModeRelisten()
+        taskMode = false
         stopRecording()
         // 上一轮悠悠的朗读要先停下并让出音频通道，否则这次唤醒录不到声音。
         runCatching { CompanionVoicePlugin.stopForWake() }
@@ -195,7 +200,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         startRecording()
     }
 
-    private fun startRecording() {
+    private fun startRecording(cue: Boolean = true) {
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED) {
             terminal = true
@@ -221,10 +226,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         YoyoLog.write("MIC", "started session=$session rate=${rec.sampleRate}")
         // The PCM frames are now flowing; Dart's Silero VAD decides when speech ends.
         YoyoVoiceChannel.started(session)
-        // The panel appearing is silent otherwise, and YOYO's exit time is not fixed:
-        // this is what tells the person "DSH is listening, speak now". Headphones need a
-        // moment before their audio path is ready, so the cue waits a couple of seconds.
-        scheduleReadyCue(session)
+        // 任务模式连续听不要每轮都“叮”，只有唤醒那一轮提示。
+        if (cue) scheduleReadyCue(session)
         scheduleRecordingWatchdogs(rec)
     }
 
@@ -291,6 +294,97 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private fun cancelPanelTimers() {
         cancelRecordingTimers()
         cancelHide()
+    }
+
+    private fun cancelTaskModeRelisten() {
+        taskModeRelisten?.let { main.removeCallbacks(it) }
+        taskModeRelisten = null
+    }
+
+    /** 耳机（有线/USB/蓝牙）在手才允许任务模式。 */
+    private fun headphonesConnected(): Boolean = runCatching {
+        val audio = service.getSystemService(android.media.AudioManager::class.java) ?: return false
+        audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { device ->
+            when (device.type) {
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER -> true
+                else -> false
+            }
+        }
+    }.getOrDefault(false)
+
+    /** 语音说「任务模式」时进入：无耳机直接拒绝。返回是否进入成功。 */
+    fun enterTaskMode(): Boolean {
+        if (!headphonesConnected()) {
+            setStatus("任务模式需要耳机", "戴上耳机再说一次「任务模式」。", "error")
+            return false
+        }
+        taskMode = true
+        YoyoLog.write("S2", "task mode on session=$session phase=$phase")
+        if (root != null && phase == "listening") {
+            setStatus("任务模式 · 请继续说", "说完停一下；说「任务结束」或点屏幕空白退出。", "listening")
+        } else {
+            YoyoLog.write("S2", "task mode armed, will listen after this turn")
+        }
+        return true
+    }
+
+    fun exitTaskMode(reason: String = "任务模式已结束"): Boolean {
+        if (!taskMode) return false
+        taskMode = false
+        cancelTaskModeRelisten()
+        YoyoLog.write("S2", "task mode off reason=$reason")
+        if (root != null) {
+            stopRecording()
+            setStatus(reason, "", "stopped")
+        }
+        return true
+    }
+
+    fun isTaskMode(): Boolean = taskMode
+
+    /**
+     * 本轮结束、继续说下一句：开麦继续听，不重新播提示音。
+     * 返回 false 表示任务模式已结束或耳机已断开。
+     */
+    fun listenAgain(): Boolean {
+        if (!taskMode) return false
+        if (root == null) {
+            taskMode = false
+            return false
+        }
+        if (!headphonesConnected()) {
+            exitTaskMode("耳机已断开，任务模式结束")
+            return false
+        }
+        if (recorder != null) return true
+        cancelHide()
+        cancelTaskModeRelisten()
+        cancelReadyCue()
+        terminal = false
+        finishing.set(false)
+        session = ++nextSession
+        bar?.level = 0f
+        setStatus("任务模式 · 请继续说", "说完停一下；说「任务结束」或点屏幕空白退出。", "listening")
+        startRecording(cue = false)
+        YoyoLog.write("S2", "task mode listen again session=$session")
+        return true
+    }
+
+    private fun scheduleTaskModeRelisten(delayMs: Long = 2_500L) {
+        if (!taskMode) return
+        cancelTaskModeRelisten()
+        val runnable = Runnable {
+            taskModeRelisten = null
+            if (taskMode) listenAgain()
+        }
+        taskModeRelisten = runnable
+        main.postDelayed(runnable, delayMs)
     }
 
     private fun onLevel(level: Double) {
@@ -365,6 +459,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
      * Dart 立刻把胶囊清掉；不显示「已停止」再挂 1.5 秒。
      */
     fun stopAndDismiss() {
+        taskMode = false
+        cancelTaskModeRelisten()
         YoyoLog.write("S2", "stop+dismiss terminal=$terminal phase=$phase session=$session")
         if (terminal) {
             hide()
@@ -419,7 +515,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
                 // 说话" just before it asks the native side to stop). Release the microphone
                 // here so a finished turn can never keep holding it.
                 stopRecording()
-                scheduleHide(phase)
+                // 任务模式：不结束，等这轮播报说完自动继续听（Dart 通常会提前调用 listenAgain）。
+                if (taskMode) scheduleTaskModeRelisten() else scheduleHide(phase)
             }
             // Sent to the server: the turn keeps running there, but the bar should not stay
             // on screen forever when the answer never comes back.
@@ -467,6 +564,8 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private fun hide() = hide(cancelSession = !terminal)
 
     private fun hide(cancelSession: Boolean) {
+        taskMode = false
+        cancelTaskModeRelisten()
         AssistantVolume.restore(service)
         if (cancelSession && session > 0) YoyoVoiceChannel.cancel(session)
         cancelPanelTimers()

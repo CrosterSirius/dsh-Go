@@ -30,6 +30,12 @@ internal object YoyoVoiceChannel {
         if (panel === overlay) panel = null
     }
 
+    fun enterTaskMode(): Boolean = panel?.enterTaskMode() ?: false
+
+    fun exitTaskMode() { panel?.exitTaskMode() }
+
+    fun listenAgain(): Boolean = panel?.listenAgain() ?: false
+
     fun update(status: String, detail: String, phase: String) {
         main.post { panel?.setStatus(status, detail, phase) }
     }

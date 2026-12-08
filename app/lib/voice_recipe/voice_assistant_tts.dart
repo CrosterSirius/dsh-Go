@@ -90,6 +90,15 @@ class VoiceAssistantTts {
     await speakReply(phrases[index]);
   }
 
+  /// 等当前所有播报念完（任务模式下要等它说完再开麦，避免录到自己的声音）。
+  static Future<void> waitIdle({Duration timeout = const Duration(seconds: 90)}) async {
+    final end = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(end) && (_worker || _queue.isNotEmpty)) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
+
   static Future<void> stop() {
     _epoch++;
     _queue.clear();

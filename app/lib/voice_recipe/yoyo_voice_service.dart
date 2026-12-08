@@ -47,6 +47,8 @@ class YoyoVoiceService {
   late final VoiceprintVerifier _voiceprint = VoiceprintVerifier(store: _ref.read(voiceprintStoreProvider));
 
   bool _started = false;
+  /// 任务模式：耳机下说「任务模式」进入，连续对话不用再唤醒。
+  bool _taskMode = false;
   int _run = 0;
   int _activeSession = 0;
   int _confirmSession = 0;
@@ -175,6 +177,7 @@ class YoyoVoiceService {
   void _cancel(int session) {
     // 原生每次录音的 session 单调递增；旧 session 的取消不能停掉新一轮。
     if (session != _activeSession) return;
+    _taskMode = false;
     _activeSession = 0;
     _run++;
     _learnCancel?.complete();
@@ -189,6 +192,8 @@ class YoyoVoiceService {
   /// 胶囊立即消失；不显示「已停止」。
   void _dismiss(int session) {
     if (session != _activeSession) return;
+    // 点空白/面板停止/耳机断开：任务模式随之结束。
+    _taskMode = false;
     _activeSession = 0;
     _run++;
     _learnCancel?.complete();
@@ -314,6 +319,14 @@ class YoyoVoiceService {
       _panel('没有识别到文字', detail: '再说一次。', phase: 'error');
       return;
     }
+    if (_taskMode && _isTaskModeEnd(text)) {
+      await _leaveTaskMode();
+      return;
+    }
+    if (!_taskMode && _isTaskModeEnter(text)) {
+      await _enterTaskMode();
+      return;
+    }
     _panel('识别：${_short(heard, 88)}', detail: '正在匹配规则…', phase: 'matching');
 
     final store = _ref.read(voiceRecipeStoreProvider);
@@ -357,11 +370,74 @@ class YoyoVoiceService {
         await _sendToServer(heard, run);
       } finally {
         await _setVoiceGlow(false);
+        if (run == _run) await _afterTurnMaybeListen();
       }
       return;
     }
 
     await _sendToServer(heard, run);
+    if (run == _run) await _afterTurnMaybeListen();
+  }
+
+  static bool _isTaskModeEnter(String text) {
+    final t = text.replaceAll(RegExp(r'\s+'), '');
+    return t == '任务模式' || t == '开启任务模式' || t == '进入任务模式' || t == '打开任务模式';
+  }
+
+  static bool _isTaskModeEnd(String text) {
+    final t = text.replaceAll(RegExp(r'\s+'), '');
+    return t.contains('任务结束') || t.contains('结束任务') || t.contains('退出任务模式') ||
+        t == '退出任务' || t.contains('退出长对话') || t == '结束';
+  }
+
+  Future<void> _enterTaskMode() async {
+    bool ok = false;
+    try {
+      ok = await channel.invokeMethod<bool>('taskModeEnter') ?? false;
+    } on Object {
+      ok = false;
+    }
+    if (!ok) {
+      _panel('任务模式需要耳机', detail: '戴上耳机后再说一次「任务模式」。', phase: 'error');
+      return;
+    }
+    _taskMode = true;
+    _log('task mode entered');
+    // 进入后立即开麦继续听，不用再叫悠悠。
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    final live = await _listenAgainInTaskMode();
+    if (!live) {
+      _taskMode = false;
+      _panel('任务模式未开启', detail: '麦克风没有打开，再试一次。', phase: 'error');
+    }
+  }
+
+  Future<void> _leaveTaskMode() async {
+    _taskMode = false;
+    try {
+      await channel.invokeMethod<void>('taskModeExit');
+    } on Object {
+      // 原生面板不在也能退出。
+    }
+    _log('task mode left');
+  }
+
+  Future<bool> _listenAgainInTaskMode() async {
+    if (!_taskMode) return false;
+    try {
+      return await channel.invokeMethod<bool>('listenAgain') ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// 本轮说完后：如果还在任务模式，等播报结束再自动开麦听下一句。
+  Future<void> _afterTurnMaybeListen() async {
+    if (!_taskMode) return;
+    await VoiceAssistantTts.waitIdle();
+    if (!_taskMode) return;
+    final live = await _listenAgainInTaskMode();
+    if (!live) _taskMode = false;
   }
 
   Future<void> _sendToServer(String original, int run) async {

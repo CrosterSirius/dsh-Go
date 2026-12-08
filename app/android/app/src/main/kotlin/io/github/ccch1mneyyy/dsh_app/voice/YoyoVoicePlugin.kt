@@ -61,6 +61,12 @@ class YoyoVoicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(true)
                 }
             }
+            "taskModeEnter" -> result.success(YoyoVoiceChannel.enterTaskMode())
+            "taskModeExit" -> {
+                YoyoVoiceChannel.exitTaskMode()
+                result.success(null)
+            }
+            "listenAgain" -> result.success(YoyoVoiceChannel.listenAgain())
             "endWork" -> {
                 PhoneControl.peek()?.endWorkVisualsNow()
                 result.success(null)
