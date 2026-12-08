@@ -472,6 +472,12 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
     }
 
+    /**
+     * 真的有手机操作在跑吗？必须看 sessions 里的全部任务，而不是只看老的全局 tasks：
+     * 1.7.0 之后实际执行落在 session task 上，老 tasks 可能一直 active，彩光就会永远亮着。
+     */
+    fun anyWorkActive(): Boolean = runCatching { sessions.anyActive() }.getOrDefault(false)
+
     /** Dart 侧流程收尾强制调用：不管原生任务簿记是否干净，都把彩光/胶囊/通知收掉。 */
     fun endWorkVisualsNow() {
         finishWorkVisuals {
@@ -1520,8 +1526,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         }
         // 清尾巴单独 try：前面任何一步抛异常都不能让彩光/胶囊一直挂着。
         try {
-            val snapshot = tasks.snapshot()
-            if (!snapshot.active) {
+            if (!anyWorkActive()) {
                 if (voiceGlow) controlVoiceGlowChanged(false)
                 PhoneRegistry.overlayGate?.clearStatus { /* Only a stale displayed status. */ }
                 io.github.ccch1mneyyy.dsh_app.notify.LiveActivity.finishWork(app)

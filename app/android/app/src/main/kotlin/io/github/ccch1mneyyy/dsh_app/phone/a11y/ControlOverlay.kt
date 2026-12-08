@@ -233,7 +233,14 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             if (destroying) return
             main.postDelayed(this, 2_000L)
             val control = runCatching { PhoneControl.peek() }.getOrNull()
-            val taskActive = runCatching { control?.tasks?.snapshot()?.active == true }.getOrDefault(false)
+            val taskActive = runCatching { control?.anyWorkActive() == true }.getOrDefault(false)
+            // 硬兜底：彩光窗口挂着超过 2 分钟没有任何新的状态/操作，直接移除，不依赖任何状态位。
+            val stale = beam.attached && beamOnSince > 0 &&
+                SystemClock.uptimeMillis() - beamOnSince > 120_000L && !voiceGlow
+            if (stale) {
+                hideBeamNow()
+                YoyoLog.write("BEAM", "stale beam removed after 120s")
+            }
             // 手机任务不在跑、也没有本地语音执行：彩光/胶囊一律收掉（思考中不算忙）。
             val stuck = !taskActive && (statusText != null || line != null || beam.attached)
             if (!voiceGlow && (statusText == null || stuck || (beamOnSince > 0 && SystemClock.uptimeMillis() - beamOnSince > 4_000L))) {
@@ -906,7 +913,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         // 彩光只代表“正在操作手机”：真的有一个手机任务在跑，或本地 YOYO 正在执行。
         // 不能拿“在忙/思考中”这类回合状态或旧的状态文字来点灯——那样思考时也会常亮。
         val phoneTaskRunning = runCatching {
-            io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek()?.tasks?.snapshot()?.active == true
+            io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.peek()?.anyWorkActive() == true
         }.getOrDefault(false)
         val on = edgeGlow && (phoneTaskRunning || voiceGlow) &&
             !captureHidden && !passThrough && !stoppedNote && !destroying
