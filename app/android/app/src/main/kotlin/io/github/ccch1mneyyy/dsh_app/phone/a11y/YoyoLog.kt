@@ -22,7 +22,13 @@ internal object YoyoLog {
     fun init(context: Context) {
         synchronized(lock) {
             file = runCatching {
-                File(context.getExternalFilesDir(null) ?: context.filesDir, "dsh-yoyo.log")
+                val target = File(context.getExternalFilesDir(null) ?: context.filesDir, "dsh-yoyo.log")
+                // 只保留最新 4MB + 上一份 .1，避免日志无限长拖慢手机。
+                if (target.isFile && target.length() > 4L * 1024 * 1024) {
+                    val old = File(target.parentFile, "dsh-yoyo.log.1")
+                    runCatching { target.renameTo(old) }
+                }
+                target
             }.getOrNull()
         }
         write("S1", "log file ${file?.absolutePath ?: "none"}")

@@ -276,10 +276,19 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         // 先亮彩光/写胶囊再走执行：失败（拒绝、容量、中断状态）也要让老板看到 DSH 动过手，
         // 不能只在成功时才有反馈。
         announceWork(name, args)
+        // 每步 trace：失败/变慢时能直接看到是哪个工具、多久、结果如何。
+        val traceStarted = SystemClock.elapsedRealtime()
+        val brief = args.entries.joinToString(", ") { "${it.key}=${it.value?.toString()?.take(36)}" }
+        trace("tool-start name=$name args=($brief)")
         try {
             val owner = sessions.admit(null)
-            sessions.run(owner, name, args)
+            val out = sessions.run(owner, name, args)
+            trace("tool-end name=$name ok=${!out.isError} ms=${SystemClock.elapsedRealtime() - traceStarted}" +
+                " text=${out.text.replace('\n', ' ').take(140)}")
+            out
         } catch (e: Exception) {
+            trace("tool-error name=$name ms=${SystemClock.elapsedRealtime() - traceStarted} " +
+                "ex=${e.javaClass.simpleName}:${e.message?.take(120)}")
             finishWorkVisuals {
                 runCatching {
                     voiceGlow = false
@@ -396,14 +405,22 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
      * learned recipes use semantic names only; the settings page is an alias for
      * the intent tool so older/simple recipes can say `settings`.
      */
+    private fun trace(message: String) {
+        io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("TRACE", message)
+    }
+
     fun voiceTool(name: String, args: Map<String, Any?>): Map<String, Any?> {
         val actualName = if (name == "settings") PhoneToolCatalog.INTENT else name
         val actualArgs = if (name == "settings") args + ("kind" to "settings") else args
         // The beam lives exactly as long as this dispatch: Kotlin owns it, so a
         // frozen Dart side cannot leave the edge light on (or cut a long run).
         controlVoiceGlowChanged(true)
+        val started = SystemClock.elapsedRealtime()
+        trace("voice-tool-start name=$actualName")
         try {
             val out = server.directCall(actualName, actualArgs)
+            trace("voice-tool-end name=$actualName ok=${!out.isError} ms=${SystemClock.elapsedRealtime() - started}" +
+                " text=${out.text.replace('\n', ' ').take(140)}")
             return mapOf("ok" to !out.isError, "text" to out.text)
         } finally {
             controlVoiceGlowChanged(false)

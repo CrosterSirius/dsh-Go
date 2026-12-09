@@ -44,6 +44,9 @@ class WechatSend(
         fun foregroundEnd() {}
         /** 用 am start 把 DSH Go 切回前台，并等 300ms；返回是否启动成功。 */
         fun returnToDsh(): Boolean = false
+
+        /** 每步诊断：写进 dsh-yoyo.log 的 [TRACE] 段，失败/变慢时可定位到具体步骤。 */
+        fun trace(message: String) {}
     }
 
     private sealed interface Scan {
@@ -143,13 +146,19 @@ class WechatSend(
                     }
                 }
                 for (variant in variants) {
+                    val searchStarted = elapsedMs()
                     val search = host.shell(searchCommand(variant), SEARCH_TIMEOUT_MS)
+                    host.trace("wechat-search variant=${variant.take(20)} ok=${search.ok} " +
+                        "code=${search.errorCode ?: "-"} ms=${elapsedMs() - searchStarted}")
                     if (!search.ok) return Attempt(result(false, failure = searchFailure(search)))
                     // OCR 偶尔把字认错：同一屏连读两帧再判，减少“就差一个字”的误失败。
                     var pick: WechatPick? = null
                     for (attempt in 0 until 3) {
                         if (attempt > 0) host.shell("sleep 0.3", 2_000)
+                        val scanStarted = elapsedMs()
                         pick = (scan(WechatDisplay.FOREGROUND) as? Scan.Found)?.pick
+                        host.trace("wechat-ocr attempt=$attempt found=${pick != null} " +
+                            "ms=${elapsedMs() - scanStarted}")
                         if (pick != null &&
                             (WechatName.equivalent(pick!!.normalized, target) || WechatName.close(pick!!.normalized, target))
                         ) break
@@ -294,7 +303,10 @@ class WechatSend(
             // 坐标用这一项自己的 OCR 行中心：长名字让搜索框变多行时，第一项不再固定在 540,465。
             val tapX = if (announced.right > announced.left) (announced.left + announced.right) / 2 else 540
             val tapY = if (announced.bottom > announced.top) (announced.top + announced.bottom) / 2 else 465
+            val sendStarted = elapsedMs()
             val send = host.shell(sendCommand(tapX, tapY), SEND_TIMEOUT_MS)
+            host.trace("wechat-send ok=${send.ok} code=${send.errorCode ?: "-"} " +
+                "ms=${elapsedMs() - sendStarted}")
             if (send.output.contains(MARK_NOT_CHATTING))
                 return Attempt(result(false, objectMatched = matched, objectName = objectName,
                     confirmedBy = confirmedBy, failure = "点击第一项后没有进入聊天页；未输入、未发送"))
@@ -344,7 +356,14 @@ class WechatSend(
         }
     }
 
-    fun run(request: WechatSendRequest): WechatSendResult = RunContext(request, elapsedMs()).execute()
+    fun run(request: WechatSendRequest): WechatSendResult {
+        val started = elapsedMs()
+        host.trace("wechat-start name=${request.name} display=${request.display.name} confirm=${request.confirm.name}")
+        val result = RunContext(request, elapsedMs()).execute()
+        host.trace("wechat-result ok=${result.ok} matched=${result.objectMatched} sent=${result.sent} " +
+            "ms=${elapsedMs() - started} failure=${result.failure?.take(140)}")
+        return result
+    }
 
     private fun confirmationPrompt(first: WechatPick, request: WechatSendRequest, matched: Boolean): String = when {
         !matched -> "搜到第一个是『${clip(first.text, 40)}』，不是『${clip(request.name, 40)}』。确认发送吗？"

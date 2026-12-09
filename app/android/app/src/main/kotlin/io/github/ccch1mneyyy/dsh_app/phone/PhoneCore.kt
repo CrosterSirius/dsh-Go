@@ -2446,6 +2446,10 @@ class PhoneCore(
                 return WechatBackgroundSend(true, true, null, chattingConfirmed = true)
             }
 
+            override fun trace(message: String) {
+                io.github.ccch1mneyyy.dsh_app.phone.a11y.YoyoLog.write("TRACE", message)
+            }
+
             override fun foregroundBegin(): Boolean = env.wechatWakeBegin()
             override fun foregroundEnd() = env.wechatWakeEnd()
             override fun returnToDsh(): Boolean = env.wechatReturnToForeground()
