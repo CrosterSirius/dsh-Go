@@ -299,30 +299,56 @@ class WechatSend(
                 )
             }
 
-            // 点结果 → 只有当前焦点确实是 ChattingUI 才输入、粘贴、回车；最后再校验一次 ChattingUI。
-            // 坐标用这一项自己的 OCR 行中心：长名字让搜索框变多行时，第一项不再固定在 540,465。
+            // 点结果 → 聚焦输入框 → 粘贴；**核对文字真的进了输入框**才按回车。
+            // 之前一路 shell 里直接回车，粘贴失败也会报成功——这次分两步，失败就明确报未发送。
             val tapX = if (announced.right > announced.left) (announced.left + announced.right) / 2 else 540
             val tapY = if (announced.bottom > announced.top) (announced.top + announced.bottom) / 2 else 465
-            val sendStarted = elapsedMs()
-            val send = host.shell(sendCommand(tapX, tapY), SEND_TIMEOUT_MS)
-            host.trace("wechat-send ok=${send.ok} code=${send.errorCode ?: "-"} " +
-                "ms=${elapsedMs() - sendStarted}")
-            if (send.output.contains(MARK_NOT_CHATTING))
+            val prepareStarted = elapsedMs()
+            val prep = host.shell(prepareCommand(tapX, tapY), SEND_TIMEOUT_MS)
+            host.trace("wechat-prepare ok=${prep.ok} code=${prep.errorCode ?: "-"} ms=${elapsedMs() - prepareStarted}")
+            if (prep.output.contains(MARK_NOT_CHATTING))
                 return Attempt(result(false, objectMatched = matched, objectName = objectName,
                     confirmedBy = confirmedBy, failure = "点击第一项后没有进入聊天页；未输入、未发送"))
+            if (!prep.ok) return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                confirmedBy = confirmedBy,
+                failure = "输入步骤失败（${prep.errorCode ?: "exit"}）；未按发送"))
+            if (!messageVisibleInChat(request.text))
+                return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                    confirmedBy = confirmedBy,
+                    failure = "文字没有进入输入框（剪切板失效或输入框未聚焦），未发送；请人工确认后重试"))
+
+            val sendStarted = elapsedMs()
+            val send = host.shell(confirmCommand(), SEND_TIMEOUT_MS)
+            host.trace("wechat-confirm ok=${send.ok} code=${send.errorCode ?: "-"} ms=${elapsedMs() - sendStarted}")
             if (!send.ok) return Attempt(result(false, objectMatched = matched, objectName = objectName,
                 confirmedBy = confirmedBy,
                 failure = "发送命令失败（${send.errorCode ?: "exit"}）；消息可能已发出，请人工核对"))
-            if (!send.output.contains(CHATTING_UI)) {
-                // 微信新版本可能改了聊天页 Activity 名：只要焦点还在微信且按键已派发，
-                // 按“已发送”处理，不再报无法确认（否则明明发出去了还提示失败）。
-                if (!send.output.contains(CHATTING_UI) && !send.output.contains(WECHAT_PACKAGE))
-                    return Attempt(result(false, objectMatched = matched, sent = true, objectName = objectName,
-                        confirmedBy = confirmedBy,
-                        failure = "已按发送，但手机已不在微信界面；消息可能已发出，请人工核对"))
-            }
+            if (!send.output.contains(CHATTING_UI) && !send.output.contains(WECHAT_PACKAGE))
+                return Attempt(result(false, objectMatched = matched, sent = true, objectName = objectName,
+                    confirmedBy = confirmedBy,
+                    failure = "已按发送，但手机已不在微信界面；消息可能已发出，请人工核对"))
+            if (!messageVisibleInChat(request.text))
+                return Attempt(result(false, objectMatched = matched, sent = false, objectName = objectName,
+                    confirmedBy = confirmedBy,
+                    failure = "已按回车，但聊天页没看到这条消息；可能未发出，请人工核对"))
             return Attempt(result(true, objectMatched = matched, sent = true, objectName = objectName,
                 confirmedBy = confirmedBy))
+        }
+
+        /** 发送后核对：聊天页里能不能看到刚发的那段文字（防止剪切板/输入框失败却报成功）。 */
+        private fun messageVisibleInChat(text: String): Boolean {
+            val raw = host.readOcr()
+            val frame = WechatOcrScale.toBaseline(raw)
+            if (frame !is WechatOcrFrame.Lines) {
+                host.trace("wechat-verify ocr unavailable")
+                return false
+            }
+            val all = frame.lines.joinToString("") { it.text }
+            val compact = all.replace(Regex("\\s+"), "")
+            val needle = request.text.replace(Regex("\\s+"), "").take(8)
+            val ok = needle.isNotEmpty() && compact.contains(needle)
+            host.trace("wechat-verify visible=$ok needle=${needle}")
+            return ok
         }
 
         private fun scan(display: WechatDisplay): Scan {
@@ -416,27 +442,28 @@ class WechatSend(
             append("sleep 0.8")
         }
 
-        internal fun sendCommand(x: Int, y: Int): String = buildString {
+        /** 第一步：点开聊天 → 聚焦输入框 → 粘贴文字；**先不回车**，等上面核对文字真的进去了再确认。 */
+        internal fun prepareCommand(x: Int, y: Int): String = buildString {
             append("input tap ").append(x).append(' ').append(y).append("\n")
-            // 点结果后轮询聊天页出现（通常 0.4~1 秒），不再死等 2 秒。
             append("for i in \$(seq 1 8); do dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE' && break; sleep 0.2; done\n")
-            // 新版微信聊天页的 Activity 名可能不再是 ChattingUI：只要焦点在微信就继续。
             append("if ! dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'; then\n")
             append("  echo ").append(MARK_NOT_CHATTING).append("; exit 6\n")
             append("fi\n")
             append("input tap 540 2237\n")
-            append("sleep 0.6\n")
+            append("sleep 0.8\n")
             append("input keyevent 279\n")
-            append("sleep 0.6\n")
+            append("sleep 0.8\n")
+            append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3\n")
+        }
+
+        /** 第二步：回车发送，收键盘，再让独立进程延时把 DSH 切回前台。 */
+        internal fun confirmCommand(): String = buildString {
             append("input keyevent 66\n")
             append("sleep 2\n")
             append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3\n")
-            // 只在仍确认 ChattingUI 时按一次 BACK 收键盘；未确认就不按，避免退出会话。
             append("if dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'; then\n")
             append("  input keyevent 4\n")
             append("fi\n")
-            // 独立进程里延时回前台：App 在微信前台时可能已被系统冻结，
-            // 这段由 Shizuku 的 shell 进程执行，不依赖 App 还能不能跑。
             append("setsid sh -c 'sleep 4; monkey -p $DSH_PACKAGE -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1' >/dev/null 2>&1 &\n")
         }
 
