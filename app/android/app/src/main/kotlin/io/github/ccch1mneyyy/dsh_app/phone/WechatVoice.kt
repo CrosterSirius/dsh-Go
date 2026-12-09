@@ -1,6 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
 import android.content.Context
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -32,6 +33,18 @@ internal class AndroidWechatVoice(context: Context) : WechatVoice {
     override fun speak(text: String): Boolean {
         if (text.isBlank()) return true
         val engine = engine() ?: return false
+        // 播报前把媒体音量顶上去（播报完恢复）：静音/小音量时也能听见提醒。
+        val audio = runCatching { app.getSystemService(Context.AUDIO_SERVICE) as AudioManager }.getOrNull()
+        val previousVolume = audio?.let { runCatching { it.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() }
+        runCatching {
+            audio ?: return@runCatching
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val target = (max * 0.85f).toInt().coerceAtLeast(1)
+            if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) < target) {
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            }
+        }
+        try {
         synchronized(speakLock) {
             val id = "dsh-wechat-" + UUID.randomUUID()
             val done = CountDownLatch(1)
@@ -59,6 +72,12 @@ internal class AndroidWechatVoice(context: Context) : WechatVoice {
             } == TextToSpeech.SUCCESS
             if (!queued) return false
             return done.await(SPEAK_TIMEOUT_MS, TimeUnit.MILLISECONDS) && ok.get()
+        }
+        } finally {
+            // 恢复播报前的音量，不永久改老板的手机设置。
+            if (previousVolume != null) runCatching {
+                audio?.setStreamVolume(AudioManager.STREAM_MUSIC, previousVolume, 0)
+            }
         }
     }
 
