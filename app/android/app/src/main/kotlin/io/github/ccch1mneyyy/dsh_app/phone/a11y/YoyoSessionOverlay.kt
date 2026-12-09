@@ -58,6 +58,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
     private var lastLevelAt = 0L
     private val finishing = AtomicBoolean(false)
     private var terminal = false
+    private var noAudioRetries = 0
     private var phase = ""
     /** 任务模式：唤醒一次后连续对话，只在耳机下可用，说「任务结束」或点空白退出。 */
     private var taskMode = false
@@ -193,6 +194,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         AssistantVolume.boost(service)
         if (session > 0 && !terminal) YoyoVoiceChannel.cancel(session)
         terminal = false
+        noAudioRetries = 0
         lastLevelAt = 0L
         session = ++nextSession
         finishing.set(false)
@@ -201,7 +203,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
         startRecording()
     }
 
-    private fun startRecording(cue: Boolean = true) {
+    private fun startRecording(cue: Boolean = true, attempt: Int = 0) {
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED) {
             terminal = true
@@ -209,6 +211,7 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             YoyoLog.write("MIC", "permission missing session=$session")
             return
         }
+        val at = session
         val rec = WavRecorder(
             15,
             { level -> onLevel(level) },
@@ -218,12 +221,24 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             context = service,
         )
         if (!rec.start()) {
+            // 隔一段时间第一次唤醒时，麦克风经常还被语音唤醒引擎/音频通道占着，
+            // 直接报错就要喊第二遍。这里连续重试几次（每次隔 200~400ms）再放弃。
+            if (attempt < 3 && at == session && !terminal) {
+                YoyoLog.write("MIC", "start failed attempt=$attempt session=$at, retrying")
+                main.postDelayed({
+                    if (at == session && !terminal && root != null) {
+                        startRecording(cue = cue, attempt = attempt + 1)
+                    }
+                }, 200L * (attempt + 1))
+                return
+            }
             terminal = true
             setStatus("麦克风不可用", "没有打开麦克风，稍后再试。", "error")
-            YoyoLog.write("MIC", "start failed session=$session")
+            YoyoLog.write("MIC", "start failed session=$at attempts=$attempt")
             return
         }
         recorder = rec
+        finishing.set(false)
         YoyoLog.write("MIC", "started session=$session rate=${rec.sampleRate}")
         // The PCM frames are now flowing; Dart's Silero VAD decides when speech ends.
         YoyoVoiceChannel.started(session)
@@ -251,6 +266,16 @@ internal class YoyoSessionOverlay(private val service: PhoneA11yService) {
             if (at != session || terminal) return@Runnable
             if (recorder !== rec) return@Runnable
             if (rec.capturedSamples > 0L) return@Runnable
+            // 有声音通道但一帧都没有：多半是唤醒引擎/通话还没把麦克风让出来，
+            // 自动重启录音一次，别让老板喊第二遍。
+            if (noAudioRetries < 2) {
+                noAudioRetries += 1
+                YoyoLog.write("MIC", "no audio frames, restart attempt=$noAudioRetries session=$at")
+                stopRecording()
+                finishing.set(false)
+                startRecording(cue = false)
+                return@Runnable
+            }
             terminal = true
             finishing.set(true)
             stopRecording()
