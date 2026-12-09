@@ -456,6 +456,7 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         PhoneToolCatalog.APPS -> "查应用"
         PhoneToolCatalog.CALENDAR_LIST -> "查日程"
         PhoneToolCatalog.NOTIFY -> "发通知"
+        PhoneToolCatalog.ANNOUNCE -> "语音播报"
         PhoneToolCatalog.CLIPBOARD -> "剪贴板"
         PhoneToolCatalog.RUN, PhoneToolCatalog.TASK -> "执行手机任务"
         PhoneToolCatalog.TAP, PhoneToolCatalog.TYPE, PhoneToolCatalog.SCROLL,

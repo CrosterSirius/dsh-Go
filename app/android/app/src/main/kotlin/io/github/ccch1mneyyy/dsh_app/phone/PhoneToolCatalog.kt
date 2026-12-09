@@ -14,6 +14,7 @@ object PhoneToolCatalog {
     const val INTENT = "intent"
     const val CALENDAR_LIST = "calendar_list"
     const val NOTIFY = "notify"
+    const val ANNOUNCE = "announce"
     const val CLIPBOARD = "clipboard"
     const val WECHAT_SEND = "wechat_send"
     const val SCREEN = "screen"
@@ -162,6 +163,14 @@ object PhoneToolCatalog {
             // l10n:keep agent tool catalog
             linkedMapOf("title" to str("标题"), "text" to str("正文")),
             listOf("title", "text"),
+        ),
+        Tool(
+            ANNOUNCE,
+            // l10n:keep agent tool catalog
+            "让手机直接用系统 TTS 朗读一段话（息屏、后台也能播报；不弹通知、不读屏）。适合完成提醒，如“洗衣机洗完了”。",
+            // l10n:keep agent tool catalog
+            linkedMapOf("text" to str("要朗读的文字，建议 60 字以内")),
+            listOf("text"),
         ),
         Tool(
             CLIPBOARD,

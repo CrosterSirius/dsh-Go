@@ -721,6 +721,7 @@ class PhoneCore(
                 PhoneToolCatalog.INTENT -> intent(call, scope, owner, deadline)
                 PhoneToolCatalog.CALENDAR_LIST -> calendarList(a, owner)
                 PhoneToolCatalog.NOTIFY -> notify(a, owner)
+                PhoneToolCatalog.ANNOUNCE -> announce(a, owner)
                 PhoneToolCatalog.CLIPBOARD -> clipboard(a, owner)
                 PhoneToolCatalog.WECHAT_SEND -> wechatSend(a, scope, owner)
                 PhoneToolCatalog.SCREEN -> screen(a, owner)
@@ -2137,6 +2138,21 @@ class PhoneCore(
         return Out(r.message, error = !r.ok, summary = ui.get("phone_log_notify", "通知"), decision = if (r.ok) "ok" else "failed") // l10n:keep test default
     }
 
+    /** 直接用系统 TTS 播报一段话：不弹通知、不碰屏幕，息屏/后台也能出声。 */
+    private fun announce(a: Args, owner: PhoneTasks.Owner): Out {
+        if (!current(owner)) return stoppedOut("announce")
+        // l10n:keep agent tool result
+        val text = a.str("text")?.takeIf { it.isNotBlank() } ?: return Out("announce 需要 text。", error = true)
+        skillTrace.markIncomplete(owner)
+        val ok = env.wechatVoice().speak(text)
+        if (!current(owner)) return stoppedOut("announce")
+        // l10n:keep agent tool result
+        return if (ok) Out("已播报：" + text.take(40), summary = ui.get("phone_log_announce", "语音播报"),
+            decision = "ok")
+        else Out("播报失败：本机 TTS 不可用或没播完。", error = true,
+            summary = ui.get("phone_log_announce", "语音播报"), decision = "failed")
+    }
+
     private fun calendarList(a: Args, owner: PhoneTasks.Owner): Out {
         val summary = PhoneToolCatalog.CALENDAR_LIST
         if (env.isLocked()) return locked(summary)
@@ -2562,8 +2578,8 @@ class PhoneCore(
             Either.Right(planScreens(parseRuntimePlan(name, a)))
         } catch (e: PlanParseException) { Either.Left(e.message ?: "计划参数不正确。") } // l10n:keep
         return when (name) {
-            PhoneToolCatalog.APPS, PhoneToolCatalog.NOTIFY, PhoneToolCatalog.CLIPBOARD,
-            PhoneToolCatalog.CALENDAR_LIST -> Either.Right(emptyList())
+            PhoneToolCatalog.APPS, PhoneToolCatalog.NOTIFY, PhoneToolCatalog.ANNOUNCE,
+            PhoneToolCatalog.CLIPBOARD, PhoneToolCatalog.CALENDAR_LIST -> Either.Right(emptyList())
             PhoneToolCatalog.OPEN -> Either.Right(if (a.bool("background") == true)
                 listOf(PhoneScreen.MAIN, PhoneScreen.BACKGROUND) else listOf(PhoneScreen.MAIN))
             PhoneToolCatalog.SCREEN -> Either.Right(listOf(if (a.bool("background") == true) PhoneScreen.BACKGROUND else PhoneScreen.MAIN))
@@ -3591,6 +3607,7 @@ class PhoneCore(
             PhoneToolCatalog.ANDROID_SHELL -> 120_000L
             PhoneToolCatalog.APPS -> 15_000L
             PhoneToolCatalog.NOTIFY, PhoneToolCatalog.CLIPBOARD -> 10_000L
+            PhoneToolCatalog.ANNOUNCE -> 40_000L
             PhoneToolCatalog.OPEN, PhoneToolCatalog.INTENT -> 25_000L
             PhoneToolCatalog.SCREEN -> 12_000L
             PhoneToolCatalog.COLLECT, PhoneToolCatalog.RUN -> 120_000L
