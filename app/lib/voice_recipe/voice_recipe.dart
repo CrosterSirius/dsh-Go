@@ -7,6 +7,8 @@
 
 import 'dart:convert';
 
+import 'voice_time_parse.dart';
+
 /// 配方文件与单条配方的版本。
 const int voiceRecipeVersion = 1;
 
@@ -31,11 +33,27 @@ const Set<String> stableVoiceKeys = {'home', 'back', 'recents', 'notifications'}
 /// 依赖当次屏幕、不能学习的工具。也用来拒绝包含它们的旧配方。
 const Set<String> rejectedVoiceTools = {'tap', 'type', 'tap_xy', 'scroll'};
 
-/// 参数化模板（v2）允许的工具：目前只有微信发送（姓名/内容由占位符填充）。
-const Set<String> parametricVoiceTools = {'wechat_send'};
+/// 参数化模板（v2）允许的工具：微信发送 + 系统意图（电话/短信/导航/闹钟/计时器）。
+const Set<String> parametricVoiceTools = {'wechat_send', 'intent'};
 
 /// 参数化模板里占位符的名字和最大长度；超长说明识别错了，不本地执行。
-const Map<String, int> parametricSlotMax = {'name': 20, 'text': 200};
+const Map<String, int> parametricSlotMax = {
+  'name': 20,
+  'text': 200,
+  'number': 25,
+  'destination': 40,
+  'place': 40,
+  'time': 20,
+};
+
+/// 允许参数化学习的系统意图及其参数。
+const Map<String, Set<String>> parametricIntentArgs = {
+  'dial': {'kind', 'number'},
+  'sms_draft': {'kind', 'number', 'text'},
+  'navigate': {'kind', 'destination'},
+  'alarm': {'kind', 'time'},
+  'timer': {'kind', 'time'},
+};
 
 /// `{name}` 这样的占位符。
 final RegExp voiceRecipeSlot = RegExp(r'\{([A-Za-z][A-Za-z0-9_]*)\}');
@@ -49,16 +67,32 @@ List<String> voiceRecipeSlots(String text) =>
 bool isValidParametricRecipe(String text, List<VoiceRecipeCall> calls) {
   if (calls.length != 1) return false;
   final call = calls.first;
-  if (!parametricVoiceTools.contains(call.name)) return false;
   final slots = voiceRecipeSlots(text).toSet();
   if (slots.isEmpty || slots.length > 3) return false;
   if (!slots.every(parametricSlotMax.containsKey)) return false;
   final literal = text.replaceAll(voiceRecipeSlot, '').replaceAll(RegExp(r'\s+'), '');
   if (literal.length < 2) return false;
   final used = <String>{};
+  if (call.name == 'wechat_send') {
+    const allowed = {'name', 'text', 'pinyin'};
+    if (!call.args.keys.every(allowed.contains)) return false;
+    if (!call.args.containsKey('name') || !call.args.containsKey('text')) return false;
+  } else if (call.name == 'intent') {
+    final kind = call.args['kind'];
+    if (kind is! String) return false;
+    final allowed = parametricIntentArgs[kind];
+    if (allowed == null) return false;
+    if (!call.args.keys.every(allowed.contains)) return false;
+    for (final required in allowed) {
+      if (!call.args.containsKey(required)) return false;
+    }
+  } else {
+    return false;
+  }
   for (final entry in call.args.entries) {
     final value = entry.value;
     if (value is! String) return false;
+    if (entry.key == 'kind') continue;
     final refs = voiceRecipeSlots(value);
     if (refs.length > 1) return false;
     if (refs.isNotEmpty) {
@@ -104,13 +138,32 @@ VoiceRecipe? matchParametricRecipe(VoiceRecipe rule, String normalizedText) {
     return out;
   }
 
-  final calls = <VoiceRecipeCall>[
-    for (final call in rule.calls)
-      VoiceRecipeCall(call.name, {
-        for (final entry in call.args.entries)
-          entry.key: entry.value is String ? fill(entry.value as String) : entry.value,
-      }),
-  ];
+  final calls = <VoiceRecipeCall>[];
+  for (final call in rule.calls) {
+    final args = <String, Object?>{
+      for (final entry in call.args.entries)
+        entry.key: entry.value is String ? fill(entry.value as String) : entry.value,
+    };
+    if (call.name == 'intent') {
+      final kind = args['kind']?.toString();
+      final time = args['time'];
+      if (kind == 'alarm' || kind == 'timer') {
+        if (time is! String) return null;
+        if (kind == 'alarm') {
+          final clock = parseVoiceClock(time);
+          if (clock == null) return null;
+          args['hour'] = clock.$1;
+          args['minute'] = clock.$2;
+        } else {
+          final seconds = parseVoiceDurationSeconds(time);
+          if (seconds == null || seconds < 1 || seconds > 86400) return null;
+          args['seconds'] = seconds;
+        }
+        args.remove('time');
+      }
+    }
+    calls.add(VoiceRecipeCall(call.name, args));
+  }
   return VoiceRecipe(text: normalizedText, calls: List.unmodifiable(calls), updatedAt: rule.updatedAt);
 }
 
