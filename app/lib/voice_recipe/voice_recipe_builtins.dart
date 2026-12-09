@@ -16,6 +16,7 @@ VoiceRecipeMatch? matchBuiltinVoiceRecipe(String normalized) {
 
   VoiceRecipe? recipe;
   recipe =
+      _byd(text) ??
       _settings(text) ??
       _keys(text) ??
       _alarm(text) ??
@@ -342,3 +343,48 @@ String _composeBegin(int dayOffset, (int, int) clock) {
 }
 
 (int, int)? _parseClock(String text) => parseVoiceClock(text);
+
+// ── 比亚迪车辆（本地快路，直连服务器专用接口，不走模型回合） ────────────────
+
+VoiceRecipe? _byd(String text) {
+  String? action;
+  Map<String, Object?> args = const {};
+
+  final temp = RegExp(r'(?:把)?车(?:的)?空调(?:调到|调成|设成|设置成)\s*(\d{2})\s*度').firstMatch(text) ??
+      RegExp(r'车空调\s*(\d{2})\s*度').firstMatch(text) ??
+      RegExp(r'车(?:的)?空调.*?(\d{2})\s*度').firstMatch(text);
+  if (temp != null) {
+    final value = int.tryParse(temp.group(1)!);
+    if (value != null) {
+      action = 'ac_temp';
+      args = {'value': value};
+    }
+  }
+
+  action ??= _bydAction(text);
+  if (action == null) return null;
+  return _recipe(text, [_call('byd_cmd', {'action': action, ...args})]);
+}
+
+String? _bydAction(String text) {
+  bool has(List<String> words) => words.any(text.contains);
+  // 查询类
+  if (has(['车况', '车辆状态']) || (has(['查', '看']) && text.contains('车'))) return 'status';
+  if (has(['电量', '续航']) && text.contains('车')) return 'status';
+  if (RegExp(r'(还剩多少电|剩多少电|还有多少电|能跑多远)').hasMatch(text)) return 'status';
+  // 锁
+  if (RegExp(r'^(把)?车(锁上|锁住|锁一下)$|^锁车$|^锁一下车$').hasMatch(text)) return 'lock';
+  if (has(['解锁', '开锁']) && text.contains('车')) return 'unlock';
+  // 空调（必须带“车”，避免和家里空调冲突）
+  if (text.contains('车') && text.contains('空调')) {
+    if (RegExp(r'(关|关掉|关闭)').hasMatch(text)) return 'ac_off';
+    if (RegExp(r'(开|打开|开一下|启动)').hasMatch(text)) return 'ac_on';
+  }
+  // 位置
+  if (RegExp(r'(车|车辆).{0,3}哪|车辆位置|车的位置').hasMatch(text)) return 'locate';
+  if (text.contains('寻车')) return 'find';
+  if (RegExp(r'(闪灯|闪一下灯|闪个灯)').hasMatch(text)) return 'flash';
+  if (text.contains('后备箱') && RegExp(r'(开|打开)').hasMatch(text)) return 'trunk_open';
+  if (text.contains('车') && RegExp(r'(关|关闭)').hasMatch(text) && RegExp(r'(车窗|窗)').hasMatch(text)) return 'windows_close';
+  return null;
+}

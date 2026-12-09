@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'byd_remote.dart';
 import 'voice_recipe.dart';
 
 class VoiceToolResult {
@@ -41,6 +42,13 @@ class VoiceRecipeExecutor {
       final VoiceToolResult result;
       if (call.name == 'close_app') {
         result = await _closeApp(call.args['app']?.toString() ?? '');
+      } else if (call.name == 'byd_cmd') {
+        // 车辆命令本地直连服务器专用接口：跳过模型回合，车联网唤醒时间仍在。
+        final remote = await bydRemoteCommand(
+          call.args['action']?.toString() ?? '',
+          value: call.args['value'],
+        );
+        result = VoiceToolResult(ok: remote.ok, text: remote.text);
       } else {
         result = await _invokeTool(call.name, call.args);
       }
