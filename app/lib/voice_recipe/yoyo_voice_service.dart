@@ -17,6 +17,7 @@ import '../state/voice_model_state.dart' show voiceModelPlatformProvider;
 import '../state/voice_panel_state.dart';
 import '../state/voice_settings.dart';
 import '../state/connection_state.dart';
+import '../state/hosts_state.dart';
 
 import '../ui/chat/voice/voice_bridge.dart';
 import '../voice/streaming_pcm.dart';
@@ -104,6 +105,9 @@ class YoyoVoiceService {
       case 'woken':
         // 新的唤醒：下次录音重新做一次声纹核验。
         _verifiedThisSession = false;
+        // 锁屏被系统冻结后通道经常是断的：趁着这次唤醒立刻探一次链路，
+        // 断了就重连，别等服务器回合来调手机工具时才发现通道没连上。
+        _kickRemoteLink();
         return null;
       case 'recordingStarted':
         final args = call.arguments;
@@ -189,6 +193,22 @@ class YoyoVoiceService {
     } on Object {
       _bookCache = null;
     }
+  }
+
+  /// 唤醒时催一下远端链路：connected 时做一次快速探活，断了立即重连。
+  void _kickRemoteLink() {
+    unawaited(() async {
+      try {
+        final host = _ref.read(activeHostProvider);
+        if (host.kind != HostKind.ssh) return;
+        final link = _ref.read(hostLinkProvider(host));
+        if (link == null) return;
+        link.kick();
+        _log('wake: kicked remote link');
+      } on Object catch (error) {
+        _log('wake: link kick failed ${error.runtimeType}');
+      }
+    }());
   }
 
   void _cancel(int session) {
