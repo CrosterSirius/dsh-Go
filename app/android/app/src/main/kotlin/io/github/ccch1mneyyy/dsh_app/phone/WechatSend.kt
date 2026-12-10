@@ -312,6 +312,10 @@ class WechatSend(
             if (!prep.ok) return Attempt(result(false, objectMatched = matched, objectName = objectName,
                 confirmedBy = confirmedBy,
                 failure = "输入步骤失败（${prep.errorCode ?: "exit"}）；未按发送"))
+            if (!prep.output.contains(MARK_INPUT_FOCUSED))
+                return Attempt(result(false, objectMatched = matched, objectName = objectName,
+                    confirmedBy = confirmedBy,
+                    failure = "已进入聊天页，但输入框没有聚焦（键盘没弹出），未输入、未发送"))
             if (!messageVisibleInChat(request.text))
                 return Attempt(result(false, objectMatched = matched, objectName = objectName,
                     confirmedBy = confirmedBy,
@@ -412,6 +416,7 @@ class WechatSend(
         internal const val MARK_SIZE = "DSH_WECHAT_SIZE:"
         internal const val MARK_NOT_FOREGROUND = "DSH_WECHAT_NOT_FOREGROUND"
         internal const val MARK_NOT_CHATTING = "DSH_WECHAT_NOT_CHATTING"
+        internal const val MARK_INPUT_FOCUSED = "DSH_WECHAT_INPUT_FOCUSED:"
 
         internal const val WECHAT_PACKAGE = "com.tencent.mm"
         internal const val DSH_PACKAGE = "io.github.ccch1mneyyy.dsh_app"
@@ -442,15 +447,34 @@ class WechatSend(
             append("sleep 0.8")
         }
 
-        /** 第一步：点开聊天 → 聚焦输入框 → 粘贴文字；**先不回车**，等上面核对文字真的进去了再确认。 */
+        /**
+         * 第一步：点开聊天 → 收起搜索残留键盘 → 按候选坐标点输入框（以键盘是否弹出为准）
+         * → 粘贴文字。**先不回车**，等上面核对文字真的进去了再确认。
+         *
+         * 之前固定点 540,2237：搜索结果页的键盘常常还开着，聊天页输入框被顶到键盘上方，
+         * 固定坐标就点到键盘上，文字永远进不去（老板实测连续 3 次都是这个现象）。
+         */
         internal fun prepareCommand(x: Int, y: Int): String = buildString {
             append("input tap ").append(x).append(' ').append(y).append("\n")
             append("for i in \$(seq 1 8); do dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE' && break; sleep 0.2; done\n")
             append("if ! dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'; then\n")
             append("  echo ").append(MARK_NOT_CHATTING).append("; exit 6\n")
             append("fi\n")
-            append("input tap 540 2237\n")
-            append("sleep 0.8\n")
+            // 从搜索页进聊天时键盘可能还开着；先按一次返回收起 IME（键盘在前台时 back 只收键盘）。
+            append("if dumpsys input_method | grep -q 'mInputShown=true'; then input keyevent 4; sleep 0.6; fi\n")
+            append("if ! dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q '$WECHAT_PACKAGE'; then\n")
+            append("  echo ").append(MARK_NOT_CHATTING).append("; exit 6\n")
+            append("fi\n")
+            append("size=\$(wm size | sed -n 's/.*size: //p' | tail -1 | tr -d '\\r')\n")
+            append("h=\${size#*x}\n")
+            append("[ -n \"\$h\" ] || h=2420\n")
+            append("focused=0\n")
+            append("for dy in 183 160 210 140 130; do\n")
+            append("  yy=\$((h - dy))\n")
+            append("  input tap 540 \$yy\n")
+            append("  sleep 0.35\n")
+            append("  if dumpsys input_method | grep -q 'mInputShown=true'; then focused=1; echo ").append(MARK_INPUT_FOCUSED).append("\$yy; break; fi\n")
+            append("done\n")
             append("input keyevent 279\n")
             append("sleep 0.8\n")
             append("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3\n")
