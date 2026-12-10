@@ -65,6 +65,15 @@ class PhoneBridgeService : Service() {
                 setReferenceCounted(false)
                 acquire()
             }
+        // 本服务也可能被开机/更新广播单独拉起（此时 Flutter 引擎还没启动，
+        // 手机工具网关 8787 尚未绑定）。这里确保 PhoneControl 单例存在，
+        // 它会在 init 里把网关绑上，桥接才有东西可转发。
+        runCatching {
+            io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.get(this)
+            YoyoLog.write("BRIDGE", "PhoneControl ensured")
+        }.onFailure {
+            YoyoLog.write("BRIDGE", "PhoneControl init failed: \${it.javaClass.simpleName}")
+        }
         scheduleWatchdog()
         connect()
         YoyoLog.write("BRIDGE", "service started")
@@ -143,6 +152,8 @@ class PhoneBridgeService : Service() {
 
     private fun relayRequest(id: String, method: String, path: String, headers: JSONObject?, bodyB64: String) {
         try {
+            // 保险：网关可能还没起来（进程刚被广播拉起），每次转发前确认一次。
+            runCatching { io.github.ccch1mneyyy.dsh_app.phone.PhoneControl.get(this) }
             val bodyBytes = if (bodyB64.isEmpty()) ByteArray(0) else Base64.getDecoder().decode(bodyB64)
             val builder = Request.Builder().url(GATEWAY_URL + path)
             headers?.let { h ->
