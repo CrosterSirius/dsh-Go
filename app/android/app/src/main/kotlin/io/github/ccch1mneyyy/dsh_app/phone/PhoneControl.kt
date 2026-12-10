@@ -725,6 +725,8 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         // The HTTP face lives as long as the app process: background voice control must find
         // it even when the local engine (and thus the guest bridge) is stopped.
         startGatewayWithRetry()
+        // 原生通道（WebSocket 长连接）与旧 SSH 隧道并存：优先原生，断了回退 SSH。
+        io.github.ccch1mneyyy.dsh_app.remote.PhoneBridgeService.start(app)
         (app as? Application)?.let { AppVisibility.register(it) }
         tasks.addListener { onTask(it) }
         ticker.scheduleWithFixedDelay({ tick() }, 2, 2, TimeUnit.SECONDS)

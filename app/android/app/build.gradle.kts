@@ -262,6 +262,8 @@ dependencies {
     // Apache-2.0: the app's clips (launch/LaunchClipPlugin.kt). Its one-item repeat buffers the
     // next round before the seam, so a video wallpaper loops without a pause; MediaPlayer's didn't.
     implementation("androidx.media3:media3-exoplayer:1.8.0")
+    // Apache-2.0: native phone-channel WebSocket client (remote/PhoneBridgeService.kt).
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 
 if (variantSuffix.isNotEmpty()) {

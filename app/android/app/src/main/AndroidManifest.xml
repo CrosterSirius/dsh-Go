@@ -463,6 +463,25 @@
             android:exported="false"
             android:foregroundServiceType="specialUse" />
 
+        <!-- Native phone channel: WebSocket to the server bridge, independent of Flutter. -->
+        <service
+            android:name=".remote.PhoneBridgeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the phone tools channel connected to the user's own server" />
+        </service>
+        <receiver
+            android:name=".remote.PhoneBridgeService$WatchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="io.github.ccch1mneyyy.dsh_app.PHONE_BRIDGE_WATCH" />
+            </intent-filter>
+        </receiver>
+
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
